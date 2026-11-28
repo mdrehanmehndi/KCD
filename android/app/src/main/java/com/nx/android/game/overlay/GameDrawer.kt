@@ -154,6 +154,8 @@ fun GameDrawer(
     onPadShown: (Boolean) -> Unit,
     padOpacity: () -> Int,
     onPadOpacity: (Int) -> Unit,
+    cameraSensitivity: () -> Int,
+    onCameraSensitivity: (Int) -> Unit,
     padStyle: () -> PadStyle,
     onPadStyle: (PadStyle) -> Unit,
     hudStats: () -> Boolean,
@@ -285,6 +287,7 @@ fun GameDrawer(
                                     DrawerTab.FRAMEGEN -> if (settings == null) HintRow(stringResource(R.string.drawer_no_framegen))
                                         else FrameGenRows(settings, status)
                                     DrawerTab.CONTROLS -> ControlRows(padShown, onPadShown, padOpacity, onPadOpacity,
+                                        cameraSensitivity, onCameraSensitivity,
                                         padStyle, onPadStyle, onLayoutEditor, onResetPadLayout,
                                         motionSupported, { motionState }, motionHasGyro,
                                         onMotion = { on, raw ->
@@ -635,6 +638,7 @@ private fun rateLabel(pin: Int) =
 private fun ControlRows(
     padShown: () -> Boolean, onPadShown: (Boolean) -> Unit,
     padOpacity: () -> Int, onPadOpacity: (Int) -> Unit,
+    cameraSensitivity: () -> Int, onCameraSensitivity: (Int) -> Unit,
     padStyle: () -> PadStyle, onPadStyle: (PadStyle) -> Unit,
     onLayoutEditor: () -> Unit,
     onResetPadLayout: () -> Unit,
@@ -649,6 +653,7 @@ private fun ControlRows(
 ) {
     var shown by remember { mutableStateOf(padShown()) }
     var opacity by remember { mutableStateOf(padOpacity()) }
+    var camSens by remember { mutableStateOf(cameraSensitivity()) }
     var style by remember { mutableStateOf(padStyle()) }
     var rumble by remember { mutableStateOf(Native.menuGet(2) != 0) }
     // 两个选项的文案（自带 / 默认）：下拉里显示的就是它们
@@ -658,6 +663,7 @@ private fun ControlRows(
     GroupLabel(stringResource(R.string.drawer_group_pad))
     ToggleRow(Icons.Filled.SportsEsports, stringResource(R.string.drawer_virtual_pad), null, shown) { shown = it; onPadShown(it) }
     OpacityRow(opacity) { opacity = it; onPadOpacity(it) }
+    CameraSensitivityRow(camSens) { camSens = it; onCameraSensitivity(it) }
     // 按键风格：自带（数据包的主题贴图）或默认（app 里的默认主题包）。只换皮，布局与命中不变
     OptionRow(Icons.Filled.Palette, stringResource(R.string.drawer_pad_style), listOf(packLabel, defaultLabel),
         if (style == PadStyle.DEFAULT) defaultLabel else packLabel) { name ->
@@ -874,6 +880,21 @@ private fun OpacityRow(opacity: Int, onChange: (Int) -> Unit) {
             Text("$opacity%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Slider(value = opacity.toFloat(), valueRange = 10f..100f,
+               onValueChange = { onChange(it.toInt()) },
+               modifier = Modifier.padding(start = 30.dp))
+    }
+}
+
+@Composable
+private fun CameraSensitivityRow(sensitivity: Int, onChange: (Int) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Tune, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.drawer_camera_sensitivity), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("$sensitivity%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(value = sensitivity.toFloat(), valueRange = 50f..250f,
                onValueChange = { onChange(it.toInt()) },
                modifier = Modifier.padding(start = 30.dp))
     }

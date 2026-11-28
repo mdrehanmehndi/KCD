@@ -230,7 +230,8 @@ class PadRouter {
      * 结果填进 out（复用的）：给游戏的结果（按键位、摇杆、游戏的触点）。
      */
     fun route(action: Int, actionIndex: Int, ids: IntArray, xs: FloatArray, ys: FloatArray, n: Int,
-              ctrls: List<PadControl>, H: Float, out: PadOutput, W: Float = 0f) {
+              ctrls: List<PadControl>, H: Float, out: PadOutput, W: Float = 0f,
+              cameraSensitivity: Float = 1.0f) {
         val down = action == ACTION_DOWN || action == ACTION_POINTER_DOWN
         val up = action == ACTION_UP || action == ACTION_POINTER_UP
         if (down) {
@@ -314,11 +315,21 @@ class PadRouter {
             }
             if (isDynStick || ctrls[c].isStick) {
                 val right = if (c == STICK_R_SENTINEL || (c >= 0 && ctrls[c].name == "stick_r")) 1 else 0
-                val ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
-                val oy = stickOy[id] ?: if (c >= 0) ctrls[c].cy * H else y
+                var ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
+                var oy = stickOy[id] ?: if (c >= 0) ctrls[c].cy * H else y
                 val hw = stickRadius(right == 1, ctrls, H)
-                val sx0 = (x - ox) / hw; val sy0 = (y - oy) / hw
-                val mm = sqrt(sx0 * sx0 + sy0 * sy0)
+                var sx0 = (x - ox) / hw; var sy0 = (y - oy) / hw
+                var mm = sqrt(sx0 * sx0 + sy0 * sy0)
+                if (mm > 1f) {
+                    // Floating stick: pull the base anchor so the outer ring follows the thumb past radius hw
+                    ox = x - (x - ox) / mm
+                    oy = y - (y - oy) / mm
+                    stickOx[id] = ox; stickOy[id] = oy
+                    if (right == 1) { rightAnchorX = ox; rightAnchorY = oy }
+                    else { leftAnchorX = ox; leftAnchorY = oy }
+                    sx0 = (x - ox) / hw; sy0 = (y - oy) / hw
+                    mm = sqrt(sx0 * sx0 + sy0 * sy0)
+                }
                 var ux = 0f; var uy = 0f
                 if (mm > STICK_DEAD) {
                     var v = min((mm - STICK_DEAD) / (1f - STICK_DEAD), 1f)
@@ -328,7 +339,9 @@ class PadRouter {
                     if (uy > 1f) uy = 1f else if (uy < -1f) uy = -1f
                 }
                 knob[right * 2] = ux; knob[right * 2 + 1] = uy
-                val sx = (ux * STICK_MAX).toInt(); val sy = (-uy * STICK_MAX).toInt()
+                val sens = if (right == 1) cameraSensitivity.coerceIn(0.5f, 2.5f) else 1f
+                val sx = (ux * sens * STICK_MAX).toInt().coerceIn(-STICK_MAX, STICK_MAX)
+                val sy = (-uy * sens * STICK_MAX).toInt().coerceIn(-STICK_MAX, STICK_MAX)
                 if (right == 1) { rx = sx; ry = sy } else { lx = sx; ly = sy }
                 continue
             }

@@ -41,6 +41,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     companion object {
         const val KEY_SHOWN = "pad.shown"
         const val KEY_OPACITY = "pad.opacity"
+        const val KEY_CAMERA_SENS = "pad.camera_sensitivity"
         /** 默认主题包（ergo）在 app 自己的 assets 里：移植器把整棵 nxnative 树打进了 APK */
         const val DEFAULT_THEME_DIR = "tool/nxnative/dm/android/themes/ergo"
         private const val TAG = "nx2a.pad"
@@ -147,6 +148,9 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     var opacity: Int
         get() = padPrefs.str(KEY_OPACITY).toIntOrNull() ?: 60
         set(v) { padPrefs.put(KEY_OPACITY, v.coerceIn(10, 100).toString()); pushPrefs(); invalidate() }
+    var cameraSensitivity: Int
+        get() = (padPrefs.str(KEY_CAMERA_SENS).toIntOrNull() ?: 100).coerceIn(50, 250)
+        set(v) { padPrefs.put(KEY_CAMERA_SENS, v.coerceIn(50, 250).toString()) }
 
     /**
      * 按键风格：自带（数据包的主题贴图）或默认（app 里的默认主题包）。
@@ -307,7 +311,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         val ctrls = answerControls()
         // actionMasked，不是 action：getAction() 给的是「动作 | 手指下标 << 8」的合成值，
         // 第二根手指的 POINTER_DOWN 是 261 而不是 5，路由就认不出来（那样两个键不能一起按）
-        router.route(e.actionMasked, e.actionIndex, tIds, tXs, tYs, n, ctrls, height.toFloat(), out, width.toFloat())
+        router.route(e.actionMasked, e.actionIndex, tIds, tXs, tYs, n, ctrls, height.toFloat(), out, width.toFloat(), cameraSensitivity / 100f)
         // 菜单按钮：拖动就是挪按钮（立刻存进宿主的布局），点按就是开抽屉
         if (router.menuPointer >= 0) {
             val i = tIds.indexOf(router.menuPointer)
@@ -616,6 +620,10 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             // 控件：一个一个来（布局的顺序）
             for ((i, c) in ctrls.withIndex()) {
                 if (c.hidden && !editing) continue
+                if (c.isStick && !editing && router.isStickActive(c.name == "stick_r")) {
+                    drawDynamicStick(canvas, ctrls, H, a, c.name == "stick_r")
+                    continue
+                }
                 val set = spriteOf.getOrNull(i) ?: continue
                 val kc = kBase * c.s
                 spPaint.alpha = alphaOf(c, a)
