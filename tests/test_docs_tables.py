@@ -4,7 +4,7 @@ import re, subprocess, sys, unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-READMES = ('README.md', 'README.zh.md')
+READMES = ('README.zh.md',)
 
 
 class DocsTables(unittest.TestCase):

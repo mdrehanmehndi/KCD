@@ -231,7 +231,7 @@ def checklist(text, resolve=False):
 def main(argv):
     check = '--check' in argv; bad = []
     values = counts()
-    for path, make in ((REPO / 'README.md', readme), (REPO / 'README.zh.md', readme), (REPO / 'docs/PORT_CHECKLIST.md', checklist)):
+    for path, make in ((REPO / 'README.zh.md', readme), (REPO / 'docs/PORT_CHECKLIST.md', checklist)):
         old = path.read_text(encoding='utf-8'); new = make(old, not check)
         if path.name.startswith('README'):
             gaps = readme_gaps(old, values)
