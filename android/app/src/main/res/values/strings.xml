@@ -308,6 +308,10 @@
     <string name="drawer_pad_reset_layout">Reset the layout to default</string>
     <string name="editor_done">Done</string>
     <string name="editor_reset_layout">Reset</string>
+    <string name="editor_icon_hint">Recommended PNG: %1$d × %2$d px (square, transparent)</string>
+    <string name="editor_icon_upload">Upload PNG</string>
+    <string name="editor_icon_reset">Reset icon</string>
+    <string name="editor_icon_failed">Could not load PNG image</string>
     <string name="editor_hint">Drag a control to move it; tap it to change its size; hold it to hide it.</string>
     <string name="editor_hidden_toast">%1$s hidden — tap its ghost to bring it back</string>
     <string name="editor_ctl_stick_l">Left stick</string>

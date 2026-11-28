@@ -307,6 +307,10 @@
     <string name="drawer_pad_reset_layout">恢复默认布局</string>
     <string name="editor_done">完成</string>
     <string name="editor_reset_layout">重置</string>
+    <string name="editor_icon_hint">建议 PNG 尺寸：%1$d × %2$d 像素（正方形透明图）</string>
+    <string name="editor_icon_upload">上传 PNG 图标</string>
+    <string name="editor_icon_reset">恢复默认图标</string>
+    <string name="editor_icon_failed">无法读取该 PNG 图片</string>
     <string name="editor_hint">拖动控件移动位置；点一下改它的大小；长按把它藏起来。</string>
     <string name="editor_hidden_toast">已藏起%1$s · 点一下它的影子就能找回来</string>
     <string name="editor_ctl_stick_l">左摇杆</string>

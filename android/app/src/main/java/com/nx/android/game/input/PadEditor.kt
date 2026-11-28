@@ -8,11 +8,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +63,10 @@ fun PadEditor(
     onSizeCancel: (Int) -> Unit,           // 大小对话框：取消，恢复
     onLongPress: (Int) -> Unit,            // 长按一个控件：把它藏起来
     onShow: (Int) -> Unit,                 // 点一下半透明的幽灵：把它找回来
+    onPickIcon: (String) -> Unit = {},
+    onResetIcon: (String) -> Unit = {},
+    hasCustomIcon: (String) -> Boolean = { false },
+    viewHeightPx: () -> Int = { 1080 },
     onDone: () -> Unit,                    // 退出编辑
 ) {
     var dialogCtl by remember { mutableIntStateOf(-1) }
@@ -152,6 +159,27 @@ fun PadEditor(
                                 valueRange = PAD_SIZE_MIN..PAD_SIZE_MAX,
                                 steps = SCALE_STEPS,
                             )
+                            val vh = viewHeightPx().coerceAtLeast(1)
+                            val scaleRatio = if (c.s > 0f) v / c.s else 1f
+                            val recW = (c.hw * 2f * vh * scaleRatio).roundToInt().coerceAtLeast(64)
+                            val recH = (c.hh * 2f * vh * scaleRatio).roundToInt().coerceAtLeast(64)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.editor_icon_hint, recW, recH),
+                                fontSize = 12.sp,
+                                color = Color.Gray,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row {
+                                OutlinedButton(onClick = { onPickIcon(c.name) }) {
+                                    Text(stringResource(R.string.editor_icon_upload))
+                                }
+                                if (hasCustomIcon(c.name)) {
+                                    TextButton(onClick = { onResetIcon(c.name) }) {
+                                        Text(stringResource(R.string.editor_icon_reset))
+                                    }
+                                }
+                            }
                         }
                     },
                     confirmButton = {

@@ -9,6 +9,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -22,6 +23,7 @@ import com.nx.android.data.PrefsStore
 import com.nx.android.game.Native
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.min
 
@@ -141,6 +143,38 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     private val dimPaint = Paint()
     private val srcRect = Rect()
     private val dstRect = RectF()
+    private val customIcons = HashMap<String, Bitmap?>()
+
+    private fun customIconFile(name: String): File {
+        val safe = name.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(File(context.filesDir, "pad_icons"), "$safe.png")
+    }
+
+    fun hasCustomIcon(name: String): Boolean = customIconFile(name).isFile
+
+    private fun customIcon(name: String): Bitmap? {
+        if (customIcons.containsKey(name)) return customIcons[name]
+        val f = customIconFile(name)
+        val bmp = if (f.isFile) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+        customIcons[name] = bmp
+        return bmp
+    }
+
+    fun setCustomIcon(name: String, uri: Uri): Boolean = runCatching {
+        val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+        val out = customIconFile(name)
+        out.parentFile?.mkdirs()
+        FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        customIcons[name] = bmp
+        invalidate()
+        true
+    }.getOrDefault(false)
+
+    fun clearCustomIcon(name: String) {
+        customIconFile(name).delete()
+        customIcons.remove(name)
+        invalidate()
+    }
 
     var shown: Boolean
         get() = padPrefs.bool(shownKey, true)
@@ -680,8 +714,16 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                 val tx = cx + router.knobs[ki] * rr
                 val ty = cy + router.knobs[ki + 1] * rr
                 val tr = if (active) rr * 0.42f else rr * 0.24f
-                fill.color = Color.argb(((if (active) 95 else 45) * vis).toInt().coerceIn(0, 255), 255, 255, 255)
-                canvas.drawCircle(tx, ty, tr, fill)
+                val icon = customIcon(c.name)
+                if (icon != null) {
+                    spPaint.alpha = (255 * vis).toInt().coerceIn(0, 255)
+                    srcRect.set(0, 0, icon.width, icon.height)
+                    dstRect.set(tx - tr, ty - tr, tx + tr, ty + tr)
+                    canvas.drawBitmap(icon, srcRect, dstRect, spPaint)
+                } else {
+                    fill.color = Color.argb(((if (active) 95 else 45) * vis).toInt().coerceIn(0, 255), 255, 255, 255)
+                    canvas.drawCircle(tx, ty, tr, fill)
+                }
                 continue
             }
             val cx = c.cx * H; val cy = c.cy * H; val rr = c.hw * H
@@ -691,7 +733,13 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             line.color = Color.argb(((if (held) 225 else 145) * a * f).toInt().coerceIn(0, 255), 255, 255, 255)
             line.strokeWidth = max(2f, H * 0.0025f)
             canvas.drawCircle(cx, cy, rr, line)
-            if (!c.hidden) {
+            val icon = customIcon(c.name)
+            if (icon != null) {
+                spPaint.alpha = alphaOf(c, a)
+                srcRect.set(0, 0, icon.width, icon.height)
+                dstRect.set(cx - rr, cy - rr, cx + rr, cy + rr)
+                canvas.drawBitmap(icon, srcRect, dstRect, spPaint)
+            } else if (!c.hidden) {
                 text.color = Color.argb(((if (held) 245 else 200) * a).toInt().coerceIn(0, 255), 255, 255, 255)
                 canvas.drawText(label(c.name), cx, cy + text.textSize / 3, text)
             }

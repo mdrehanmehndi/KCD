@@ -24,6 +24,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -256,6 +257,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** 布局编辑器开着吗（App 自己的面板：游戏等着，触摸归编辑器） */
     private var editorOpen by mutableStateOf(false)
+    private var pendingIconControl: String? = null
+    private var iconRevision by mutableStateOf(0)
+    private val iconPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val name = pendingIconControl
+        pendingIconControl = null
+        if (uri != null && name != null) {
+            if (padView.setCustomIcon(name, uri)) iconRevision++
+            else Toast.makeText(this, getString(R.string.editor_icon_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // ---- 外接屏：游戏到大屏上，手机当手柄 ----
     private var externalDisplay: ExternalDisplay? = null
@@ -1181,6 +1192,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     onSizeCancel = { c -> padView.cancelPreview(c) },
                     onLongPress = { c -> padView.hideControl(c) },   // 长按：把它藏起来
                     onShow = { c -> padView.showControl(c) },        // 点一下幽灵：把它找回来
+                    onPickIcon = { name -> pendingIconControl = name; iconPicker.launch(arrayOf("image/png", "image/*")) },
+                    onResetIcon = { name -> padView.clearCustomIcon(name); iconRevision++ },
+                    hasCustomIcon = { name -> iconRevision >= 0 && padView.hasCustomIcon(name) },
+                    viewHeightPx = { padView.height },
                     onDone = { closeEditor() },
                 )
             }
