@@ -119,8 +119,7 @@ def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, 
         (tmp / name).write_text(body, encoding='utf-8', newline='\n'); n += 1
         b += len(body.encode('utf-8')); tick(len(body.encode('utf-8')), 'the lists')
     base = pack_base or str(dst)   # where the pack lives on the device: its own folder (the app's mode); the PC tool's install puts it in the app's files folder
-    rows = [f'# Written by nx2android\'s porter for {profile.name} ({profile.id}); KEY=VALUE per line, read by the app at launch',
-            f'DM_LANG={language}']
+    rows = [f'DM_LANG={language}']
     if romfs_at: rows.append(f'DM_ROMFS={romfs_at}')   # the game's RomFS is read from there, not from the pack (the app's mode: the build folder's own)
     if aoc: rows.append(f'DM_AOC_DIR={base}/aoc')   # the pack's own folder
     if sysdata: rows.append(f'DM_SYSDATA={base}/sysdata')
