@@ -178,8 +178,12 @@ class PadRouter {
     private var rightAnchorY = 0f
     private var prevRightX = 0f
     private var prevRightY = 0f
+    private var prevRightMs = 0L
+    private var rightVelX = 0f
+    private var rightVelY = 0f
 
     fun clearRightCamera() {
+        rightVelX = 0f; rightVelY = 0f
         knobs[2] = 0f; knobs[3] = 0f
     }
 
@@ -237,7 +241,7 @@ class PadRouter {
      */
     fun route(action: Int, actionIndex: Int, ids: IntArray, xs: FloatArray, ys: FloatArray, n: Int,
               ctrls: List<PadControl>, H: Float, out: PadOutput, W: Float = 0f,
-              cameraSensitivity: Float = 1.0f) {
+              cameraSensitivity: Float = 1.0f, nowMs: Long = 0L) {
         val down = action == ACTION_DOWN || action == ACTION_POINTER_DOWN
         val up = action == ACTION_UP || action == ACTION_POINTER_UP
         if (down) {
@@ -277,7 +281,8 @@ class PadRouter {
                     stickOx[id] = x; stickOy[id] = y
                 } else if (rightStickPointerId < 0) {
                     rightStickPointerId = id; rightAnchorX = x; rightAnchorY = y
-                    prevRightX = x; prevRightY = y
+                    prevRightX = x; prevRightY = y; prevRightMs = nowMs
+                    rightVelX = 0f; rightVelY = 0f
                     held[id] = STICK_R_SENTINEL
                     stickOx[id] = x; stickOy[id] = y
                 } else {
@@ -292,7 +297,7 @@ class PadRouter {
             stickOx.remove(id); stickOy.remove(id)
             if (c >= 0) pressed.remove(c)
             if (id == leftStickPointerId) leftStickPointerId = -1
-            if (id == rightStickPointerId) rightStickPointerId = -1
+            if (id == rightStickPointerId) { rightStickPointerId = -1; rightVelX = 0f; rightVelY = 0f }
             if (id == menuPointer) {
                 if (c >= 0 && c < ctrls.size && ctrls[c].isMenu && !menuDragged) menuTapped = true   // 点按：开抽屉
                 menuPointer = -1
@@ -323,34 +328,30 @@ class PadRouter {
             if (isDynStick || ctrls[c].isStick) {
                 val right = if (c == STICK_R_SENTINEL || (c >= 0 && ctrls[c].name == "stick_r")) 1 else 0
                 if (c == STICK_R_SENTINEL) {
-                    // Free Fire-style 1:1 touch-drag camera: delta movement drives camera, stops when finger stops
+                    // Free Fire-style 1:1 touch-drag camera: dt-normalized swipe velocity, independent of touch Hz
                     val dx = x - prevRightX
                     val dy = y - prevRightY
-                    prevRightX = x; prevRightY = y
-                    rightAnchorX = x; rightAnchorY = y
-                    val norm = max(H * 0.030f, 10f)
+                    val dtMs = if (nowMs > prevRightMs && prevRightMs > 0L) (nowMs - prevRightMs).coerceIn(4L, 50L) else 16L
+                    prevRightX = x; prevRightY = y; prevRightMs = nowMs
+                    val dtSec = dtMs / 1000f
+                    val fullVel = max(H * 0.45f, 120f)   // 0.45 * screenHeight / sec = full turn at 100% sensitivity
                     val sens = cameraSensitivity.coerceIn(0.5f, 3.0f)
-                    val ux = (dx / norm * sens).coerceIn(-1f, 1f)
-                    val uy = (dy / norm * sens).coerceIn(-1f, 1f)
+                    val instX = (dx / dtSec) / fullVel * sens
+                    val instY = (dy / dtSec) / fullVel * sens
+                    // Light EMA keeps 120/240Hz micro-deltas smooth across 30fps game polls without lag
+                    rightVelX = rightVelX * 0.45f + instX * 0.55f
+                    rightVelY = rightVelY * 0.45f + instY * 0.55f
+                    val ux = rightVelX.coerceIn(-1f, 1f)
+                    val uy = rightVelY.coerceIn(-1f, 1f)
                     knob[2] = ux; knob[3] = uy
                     rx = (ux * STICK_MAX).toInt(); ry = (-uy * STICK_MAX).toInt()
                     continue
                 }
-                var ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
-                var oy = stickOy[id] ?: if (c >= 0) ctrls[c].cy * H else y
+                val ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
+                val oy = stickOy[id] ?: if (c >= 0) ctrls[c].cy * H else y
                 val hw = stickRadius(right == 1, ctrls, H)
-                var sx0 = (x - ox) / hw; var sy0 = (y - oy) / hw
-                var mm = sqrt(sx0 * sx0 + sy0 * sy0)
-                if (mm > 1f) {
-                    // Floating stick: pull the base anchor so the outer ring follows the thumb past radius hw
-                    ox = x - (x - ox) / mm
-                    oy = y - (y - oy) / mm
-                    stickOx[id] = ox; stickOy[id] = oy
-                    if (right == 1) { rightAnchorX = ox; rightAnchorY = oy }
-                    else { leftAnchorX = ox; leftAnchorY = oy }
-                    sx0 = (x - ox) / hw; sy0 = (y - oy) / hw
-                    mm = sqrt(sx0 * sx0 + sy0 * sy0)
-                }
+                val sx0 = (x - ox) / hw; val sy0 = (y - oy) / hw
+                val mm = sqrt(sx0 * sx0 + sy0 * sy0)
                 var ux = 0f; var uy = 0f
                 if (mm > STICK_DEAD) {
                     var v = min((mm - STICK_DEAD) / (1f - STICK_DEAD), 1f)

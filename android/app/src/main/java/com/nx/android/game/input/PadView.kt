@@ -320,7 +320,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         val ctrls = answerControls()
         // actionMasked，不是 action：getAction() 给的是「动作 | 手指下标 << 8」的合成值，
         // 第二根手指的 POINTER_DOWN 是 261 而不是 5，路由就认不出来（那样两个键不能一起按）
-        router.route(e.actionMasked, e.actionIndex, tIds, tXs, tYs, n, ctrls, height.toFloat(), out, width.toFloat(), cameraSensitivity / 100f)
+        router.route(e.actionMasked, e.actionIndex, tIds, tXs, tYs, n, ctrls, height.toFloat(), out, width.toFloat(), cameraSensitivity / 100f, e.eventTime)
         // 菜单按钮：拖动就是挪按钮（立刻存进宿主的布局），点按就是开抽屉
         if (router.menuPointer >= 0) {
             val i = tIds.indexOf(router.menuPointer)
@@ -342,7 +342,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         }
         removeCallbacks(cameraStopRunnable)
         if (router.isStickActive(true) && (out.rx != 0 || out.ry != 0)) {
-            postDelayed(cameraStopRunnable, 28L)
+            postDelayed(cameraStopRunnable, 36L)
         }
         // 按下的那一下震：新的键被按住就震一下（旧宿主也是这样：dm_haptics_android_tap）
         if ((out.buttons and lastButtons.inv()) != 0L) tapVibration()
