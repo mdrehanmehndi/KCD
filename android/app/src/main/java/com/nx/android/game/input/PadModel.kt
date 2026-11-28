@@ -176,6 +176,12 @@ class PadRouter {
     private var leftAnchorY = 0f
     private var rightAnchorX = 0f
     private var rightAnchorY = 0f
+    private var prevRightX = 0f
+    private var prevRightY = 0f
+
+    fun clearRightCamera() {
+        knobs[2] = 0f; knobs[3] = 0f
+    }
 
     fun isStickActive(right: Boolean): Boolean =
         if (right) rightStickPointerId >= 0 else leftStickPointerId >= 0
@@ -271,6 +277,7 @@ class PadRouter {
                     stickOx[id] = x; stickOy[id] = y
                 } else if (rightStickPointerId < 0) {
                     rightStickPointerId = id; rightAnchorX = x; rightAnchorY = y
+                    prevRightX = x; prevRightY = y
                     held[id] = STICK_R_SENTINEL
                     stickOx[id] = x; stickOy[id] = y
                 } else {
@@ -315,6 +322,20 @@ class PadRouter {
             }
             if (isDynStick || ctrls[c].isStick) {
                 val right = if (c == STICK_R_SENTINEL || (c >= 0 && ctrls[c].name == "stick_r")) 1 else 0
+                if (c == STICK_R_SENTINEL) {
+                    // Free Fire-style 1:1 touch-drag camera: delta movement drives camera, stops when finger stops
+                    val dx = x - prevRightX
+                    val dy = y - prevRightY
+                    prevRightX = x; prevRightY = y
+                    rightAnchorX = x; rightAnchorY = y
+                    val norm = max(H * 0.030f, 10f)
+                    val sens = cameraSensitivity.coerceIn(0.5f, 3.0f)
+                    val ux = (dx / norm * sens).coerceIn(-1f, 1f)
+                    val uy = (dy / norm * sens).coerceIn(-1f, 1f)
+                    knob[2] = ux; knob[3] = uy
+                    rx = (ux * STICK_MAX).toInt(); ry = (-uy * STICK_MAX).toInt()
+                    continue
+                }
                 var ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
                 var oy = stickOy[id] ?: if (c >= 0) ctrls[c].cy * H else y
                 val hw = stickRadius(right == 1, ctrls, H)
@@ -353,7 +374,7 @@ class PadRouter {
             when {
                 k.kind == "button" -> btn = btn or k.btn
                 k.isDpad -> {
-                    if (m > 0.25f) {
+                    if (m > 0.10f) {
                         val a = atan2(dy, dx)
                         val s = ((a / (Math.PI / 4)).roundToInt()) and 7   // 八个方向，0 = 右，顺时针（y 向下）
                         btn = btn or DPAD_DIRS[s]
@@ -408,7 +429,7 @@ class PadRouter {
 
     companion object {
         const val STICK_MAX = 32767
-        const val STICK_DEAD = 0.05f    // 摇杆落点周围的死区（占摇杆半径的比例）
+        const val STICK_DEAD = 0.02f    // 摇杆落点周围的死区（占摇杆半径的比例）
         const val DRAG_SLOP = 0.02f      // 手指按在菜单按钮上又走了这么远（窗口高度的比例），就是拖动而不是点按
         const val DEFAULT_STICK_RADIUS = 0.12f
         private const val STICK_L_SENTINEL = -2

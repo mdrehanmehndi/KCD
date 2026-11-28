@@ -894,7 +894,7 @@ private fun CameraSensitivityRow(sensitivity: Int, onChange: (Int) -> Unit) {
             Text(stringResource(R.string.drawer_camera_sensitivity), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text("$sensitivity%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(value = sensitivity.toFloat(), valueRange = 50f..250f,
+        Slider(value = sensitivity.toFloat(), valueRange = 50f..300f,
                onValueChange = { onChange(it.toInt()) },
                modifier = Modifier.padding(start = 30.dp))
     }

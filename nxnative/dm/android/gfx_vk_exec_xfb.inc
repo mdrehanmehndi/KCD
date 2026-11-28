@@ -486,6 +486,11 @@ static void compute_skip_set(uint64_t key) {
     char path[1024]; snprintf(path, sizeof path, "%s/vk_compute_skip.txt", root);
     FILE *f = fopen(path, "w"); if (f) { fprintf(f, "%016llx\n", (unsigned long long)key); fflush(f); fclose(f); }
 }
+static void compute_skip_clear(void) {
+    const char *root = getenv("DM_ROOT"); if (!root) return;
+    char path[1024]; snprintf(path, sizeof path, "%s/vk_compute_skip.txt", root);
+    unlink(path);
+}
 // Compute pipelines made ahead. One depends only on its shader (and integer-texel variants, rare), and building one costs Adreno 45-105 ms: Super Mario Odyssey's
 // particle emitters run on compute shaders (EffectPtcl), and the first cap throw at a breakable object built one on the replay thread (a 65 ms frame), the first scenes
 // several. A game has few (Odyssey 41), so at the first submission a background thread builds the compute shaders the game dispatched with no integer-texel variant (up to a cap, below)
@@ -514,6 +519,7 @@ static void *compute_warm(void *arg) {
         VkPipeline p = compute_build(cs, 0, 0); made++;
         pthread_mutex_lock(&g_cpipe_mu); if (!nvn_hm_get(&g_cpipes, ck)) nvn_hm_put(&g_cpipes, ck, p); else if (p != (void *)1) vkDestroyPipeline(V.dev, p, NULL); pthread_mutex_unlock(&g_cpipe_mu);
     }
+    compute_skip_clear();
     VKLOG("compute pipelines made ahead: %d of the %d compute shaders the game dispatched in %.0f ms", made, nu, (tick() - t0) / 1e6);
     return NULL;
 }

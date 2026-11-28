@@ -149,8 +149,17 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         get() = padPrefs.str(KEY_OPACITY).toIntOrNull() ?: 60
         set(v) { padPrefs.put(KEY_OPACITY, v.coerceIn(10, 100).toString()); pushPrefs(); invalidate() }
     var cameraSensitivity: Int
-        get() = (padPrefs.str(KEY_CAMERA_SENS).toIntOrNull() ?: 100).coerceIn(50, 250)
-        set(v) { padPrefs.put(KEY_CAMERA_SENS, v.coerceIn(50, 250).toString()) }
+        get() = (padPrefs.str(KEY_CAMERA_SENS).toIntOrNull() ?: 100).coerceIn(50, 300)
+        set(v) { padPrefs.put(KEY_CAMERA_SENS, v.coerceIn(50, 300).toString()) }
+
+    private val cameraStopRunnable = Runnable {
+        if (router.isStickActive(true) && (out.rx != 0 || out.ry != 0)) {
+            out.rx = 0; out.ry = 0
+            router.clearRightCamera()
+            runCatching { Native.padInput(out.buttons, out.lx, out.ly, 0, 0, out.ids, out.xs, out.ys) }
+            invalidate()
+        }
+    }
 
     /**
      * 按键风格：自带（数据包的主题贴图）或默认（app 里的默认主题包）。
@@ -330,6 +339,10 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         if (router.takeMenuTap()) onMenuTapped()
         runCatching {
             Native.padInput(out.buttons, out.lx, out.ly, out.rx, out.ry, out.ids, out.xs, out.ys)
+        }
+        removeCallbacks(cameraStopRunnable)
+        if (router.isStickActive(true) && (out.rx != 0 || out.ry != 0)) {
+            postDelayed(cameraStopRunnable, 28L)
         }
         // 按下的那一下震：新的键被按住就震一下（旧宿主也是这样：dm_haptics_android_tap）
         if ((out.buttons and lastButtons.inv()) != 0L) tapVibration()

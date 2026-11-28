@@ -119,7 +119,7 @@ class KcdProfilesTest(unittest.TestCase):
             env = set(ap.env)
             for req in ('DM_VK_FRONT=2', 'DM_GPU_TURBO=1', 'DM_VK_CB_DRAWS=0', 'DM_VK_ASYNC_PIPE=0',
                         'DM_VK_ORDER_KEEP=0', 'DM_VK_NAN_SANITIZE=1', 'DM_VK_EXPAND_320X180=1',
-                        'DM_VK_C2_FAST=1', 'DM_VK_MT_REPLAY=1', 'DM_VK_ZCOPY_SNAPSHOT=0', 'DM_FPS_TARGET=30', 'DM_ADAPTIVE_FPS=0'):
+                        'DM_VK_C2_FAST=1', 'DM_VK_MT_REPLAY=1', 'DM_VK_ZCOPY_SNAPSHOT=1', 'DM_VK_SUBGROUP_PIN=64', 'DM_FPS_TARGET=30', 'DM_ADAPTIVE_FPS=0'):
                 self.assertIn(req, env, f'{tid}: missing {req}')
             cfg = ap.romfs_files.get('user.cfg', '')
             self.assertIn('r_DynamicResolution = 0', cfg)
@@ -518,6 +518,27 @@ class PrebuiltKcdArtifactsTest(unittest.TestCase):
             self.assertEqual(port.so, port.aw / 'host/libdmplay.so')
             self.assertEqual(port.so.read_bytes()[:4], b'\x7fELF')
             self.assertTrue(port.profile_h)
+
+
+class DeferredPassBarrierAndComputeWarmTest(unittest.TestCase):
+    def test_render_pass_dependencies_env_forwarding_and_compute_skip_clear(self):
+        passes_src = (REPO / 'nxnative/dm/android/gfx_vk_exec_passes.inc').read_text(encoding='utf-8')
+        self.assertIn('VkSubpassDependency2 deps[2]', passes_src)
+        self.assertIn('VK_SUBPASS_EXTERNAL', passes_src)
+
+        core_src = (REPO / 'nxnative/dm/android/gfx_vk_core.c').read_text(encoding='utf-8')
+        self.assertIn('void vk_img_barrier_all(VkCommandBuffer cb)', core_src)
+        self.assertIn('VK_PIPELINE_STAGE_ALL_COMMANDS_BIT', core_src)
+
+        xfb_src = (REPO / 'nxnative/dm/android/gfx_vk_exec_xfb.inc').read_text(encoding='utf-8')
+        self.assertIn('static void compute_skip_clear(void)', xfb_src)
+        self.assertIn('compute_skip_clear();', xfb_src)
+
+        front_src = (REPO / 'nxnative/dm/android/front_player.c').read_text(encoding='utf-8')
+        self.assertIn('setenv(line, eq + 1, 1);', front_src)
+
+        import settings_registry
+        self.assertEqual(settings_registry.check_env(['TU_DEBUG=noconform', 'MESA_GLSL_CACHE_DISABLE=1'], ('profile',)), [])
 
 
 if __name__ == '__main__':

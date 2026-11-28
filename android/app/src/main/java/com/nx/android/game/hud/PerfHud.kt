@@ -139,8 +139,7 @@ private fun DeviceLine(packPath: String?) {
 /** The line's parts: the app's version, the Vulkan driver in use, the machine, the chip, the system */
 private fun deviceLine(ctx: Context, packPath: String?): String {
     val parts = mutableListOf<String>()
-    val version = AppVersion.of(ctx)
-    if (version.isNotEmpty()) parts += "Kingdom Come: Deliverance $version"
+    parts += "Kingdom Come: Deliverance"
     driverLabel(ctx, packPath)?.let { parts += it }
     if (Build.MODEL.isNotEmpty()) parts += Build.MODEL
     if (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.isNotEmpty()) parts += Build.SOC_MODEL
