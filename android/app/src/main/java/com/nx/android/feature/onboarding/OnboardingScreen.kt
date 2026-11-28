@@ -201,7 +201,7 @@ private fun stepTitle(s: ObStep): String = when (s) {
     ObStep.ENV -> stringResource(R.string.onb_prepare_env)
     ObStep.KEYS -> "prod.keys"
     ObStep.DONE -> stringResource(R.string.onb_all_ready)
-    ObStep.BUILD -> stringResource(R.string.tab_builds)
+    ObStep.BUILD -> stringResource(R.string.app_tab_builds)
 }
 
 @Composable
