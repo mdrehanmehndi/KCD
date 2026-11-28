@@ -119,7 +119,7 @@ class KcdProfilesTest(unittest.TestCase):
             env = set(ap.env)
             for req in ('DM_VK_FRONT=2', 'DM_GPU_TURBO=1', 'DM_VK_CB_DRAWS=0', 'DM_VK_ASYNC_PIPE=0',
                         'DM_VK_ORDER_KEEP=0', 'DM_VK_NAN_SANITIZE=1', 'DM_VK_EXPAND_320X180=1',
-                        'DM_VK_C2_FAST=0', 'DM_FPS_TARGET=60', 'DM_ADAPTIVE_FPS=0'):
+                        'DM_VK_C2_FAST=1', 'DM_VK_MT_REPLAY=1', 'DM_VK_ZCOPY_SNAPSHOT=0', 'DM_FPS_TARGET=30', 'DM_ADAPTIVE_FPS=0'):
                 self.assertIn(req, env, f'{tid}: missing {req}')
             cfg = ap.romfs_files.get('user.cfg', '')
             self.assertIn('r_DynamicResolution = 0', cfg)

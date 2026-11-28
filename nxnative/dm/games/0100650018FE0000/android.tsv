@@ -6,7 +6,7 @@ orientation	landscape
 graphics	nvn
 lan	1
 vulkan_driver	turnip
-pacing	fixed60
+pacing	fixed30
 env	DM_VK_FRONT=2
 env	DM_GPU_TURBO=1
 env	DM_VK_CB_DRAWS=0
@@ -14,7 +14,9 @@ env	DM_VK_ASYNC_PIPE=0
 env	DM_VK_ORDER_KEEP=0
 env	DM_VK_NAN_SANITIZE=1
 env	DM_VK_EXPAND_320X180=1
-env	DM_VK_C2_FAST=0
+env	DM_VK_C2_FAST=1
+env	DM_VK_MT_REPLAY=1
+env	DM_VK_ZCOPY_SNAPSHOT=0
 romfs_file	user.cfg	r_ShadersAllowCompilation = 0
 romfs_file	user.cfg	r_ShadersRemoteCompiler = 0
 romfs_file	user.cfg	r_ShaderCompilerDontCache = 0
@@ -35,8 +37,8 @@ romfs_file	user.cfg	e_GsmLodsNum = 4
 romfs_file	user.cfg	e_GsmRange = 4.2
 romfs_file	user.cfg	e_GsmRangeStep = 2.8
 romfs_file	user.cfg	e_ShadowsCastViewDistRatio = 0.65
-romfs_file	user.cfg	; Unlock 60 FPS cap & disable buggy post-process passes / DRS thrashing
-romfs_file	user.cfg	sys_MaxFPS = 60
+romfs_file	user.cfg	; Cap 30 FPS & disable buggy post-process passes / DRS thrashing
+romfs_file	user.cfg	sys_MaxFPS = 30
 romfs_file	user.cfg	r_VSync = 0
 romfs_file	user.cfg	r_DynamicResolution = 0
 romfs_file	user.cfg	r_ForceDynamicResolutionIndex = 0

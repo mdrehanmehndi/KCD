@@ -140,7 +140,7 @@ private fun DeviceLine(packPath: String?) {
 private fun deviceLine(ctx: Context, packPath: String?): String {
     val parts = mutableListOf<String>()
     val version = AppVersion.of(ctx)
-    if (version.isNotEmpty()) parts += "nx2androidX $version"
+    if (version.isNotEmpty()) parts += "Kingdom Come: Deliverance $version"
     driverLabel(ctx, packPath)?.let { parts += it }
     if (Build.MODEL.isNotEmpty()) parts += Build.MODEL
     if (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.isNotEmpty()) parts += Build.SOC_MODEL
