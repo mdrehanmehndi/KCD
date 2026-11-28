@@ -882,8 +882,6 @@ private fun TopBar(
         PadIcon(padCount, onOpenPadCenter)
         // 设置：它是一整页，从这个图标进来
         TopIcon(Icons.Filled.Settings, stringResource(R.string.app_tab_settings), onSettings)
-        // 常见问题：也是一整页，紧挨着设置图标
-        TopIcon(Icons.Filled.HelpOutline, stringResource(R.string.app_faq), onFaq)
         // The assistant: its chat page, also a full cover (the screen turns portrait for it)
         // 按钮簇到这里结束：环境状态胶囊是状态不是按钮，隔开一点
         Spacer(Modifier.width(6.dp))
