@@ -59,19 +59,8 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         private const val GHOST_ALPHA = 0.30f   // 藏起来的控件在编辑器里只画这么亮（它只是一团影子）
         private const val BTN_GLOW_FADE_MS = 110f
         private const val HYBRID_RING_RATIO = 170.5f / 186f
-        private const val DPAD_RING_RATIO = 86f / 94f
-        private val DPAD_DIR_RES = intArrayOf(
-            R.drawable.btn_dpad_up,
-            R.drawable.btn_dpad_down,
-            R.drawable.btn_dpad_left,
-            R.drawable.btn_dpad_right,
-        )
-        private val DPAD_DIR_BITS = longArrayOf(
-            1L shl 13, // up
-            1L shl 15, // down
-            1L shl 12, // left
-            1L shl 14, // right
-        )
+        private const val DPAD_RING_RATIO = 232f / 272f
+        private val DPAD_SPLIT_NAMES = setOf("dpad_up", "dpad_down", "dpad_left", "dpad_right")
         private val HYBRID_BUTTON_RES = mapOf(
             "y" to R.drawable.btn_y,
             "b" to R.drawable.btn_b,
@@ -87,6 +76,10 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             "r3" to R.drawable.btn_r3,
             "minus" to R.drawable.btn_minus,
             "plus" to R.drawable.btn_plus,
+            "dpad_up" to R.drawable.btn_dpad_up,
+            "dpad_down" to R.drawable.btn_dpad_down,
+            "dpad_left" to R.drawable.btn_dpad_left,
+            "dpad_right" to R.drawable.btn_dpad_right,
         )
     }
 
@@ -135,6 +128,8 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     /** 藏起来的控件：也是每个游戏一份（键 pad.hidden.<title id>） */
     private val hiddenKey = PadHidden.key(titleId)
     private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v3" else "pad.defaults_v3.$titleId"
+    private val dpadSplitKey = if (titleId.isNullOrEmpty()) "pad.dpad_split" else "pad.dpad_split.$titleId"
+    private var nativeIndexOf = IntArray(0)
     private var hidden: MutableSet<String> = PadHidden.parse(padPrefs.str(hiddenKey)).toMutableSet()
 
     /** 当前风格：自带（主题贴图）或透明（简化的半透明形状）。它只改绘制，不动输入 */
@@ -201,21 +196,9 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     private val btnGlowStartMs = LongArray(32)
     private val btnGlowFrom = FloatArray(32)
     private val btnWasHeld = BooleanArray(32)
-    private val dpadGlow = FloatArray(4)
-    private val dpadGlowStartMs = LongArray(4)
-    private val dpadGlowFrom = FloatArray(4)
-    private val dpadWasHeld = BooleanArray(4)
 
     private fun hybridButtonBitmap(name: String): Bitmap? {
         val resId = HYBRID_BUTTON_RES[name.lowercase()] ?: return null
-        if (hybridIcons.containsKey(resId)) return hybridIcons[resId]
-        val bmp = runCatching { BitmapFactory.decodeResource(resources, resId) }.getOrNull()
-        hybridIcons[resId] = bmp
-        return bmp
-    }
-
-    private fun dpadDirBitmap(dirIdx: Int): Bitmap? {
-        val resId = DPAD_DIR_RES.getOrNull(dirIdx) ?: return null
         if (hybridIcons.containsKey(resId)) return hybridIcons[resId]
         val bmp = runCatching { BitmapFactory.decodeResource(resources, resId) }.getOrNull()
         hybridIcons[resId] = bmp
@@ -450,6 +433,49 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         if (w > 0 && h > 0 && (w != ow || h != oh)) fetchLayout()   // 尺寸一变（旋转/满屏切换）重拉布局
     }
 
+    private fun applySplitDpad(l: PadLayout): PadLayout {
+        if (l.controls.any { it.name == "dpad_up" }) {
+            nativeIndexOf = IntArray(l.controls.size) { it }
+            return l
+        }
+        val aspect = if (l.w > 0f && l.h > 0f) l.w / l.h else 1f
+        val savedRaw = padPrefs.str(dpadSplitKey)
+        val savedObj = runCatching { if (savedRaw.isNotEmpty()) JSONObject(savedRaw) else null }.getOrNull()
+        val outControls = ArrayList<PadControl>(l.controls.size + 3)
+        val nativeIdxList = ArrayList<Int>(l.controls.size + 3)
+        for ((ni, c) in l.controls.withIndex()) {
+            if (c.isDpad) {
+                val baseButtons = splitLegacyDpad(c, l.scale)
+                val toSave = savedObj ?: JSONObject()
+                for (b in baseButtons) {
+                    val entry = savedObj?.optJSONObject(b.name)
+                    if (entry != null) {
+                        val scx = entry.optDouble("cx", (b.cx / aspect).toDouble()).toFloat() * aspect
+                        val scy = entry.optDouble("cy", b.cy.toDouble()).toFloat()
+                        val ss = entry.optDouble("s", b.s.toDouble()).toFloat()
+                        outControls.add(padResized(b, ss, l.scale, scx, scy))
+                    } else {
+                        toSave.put(b.name, JSONObject().apply {
+                            put("cx", (b.cx / aspect).toDouble())
+                            put("cy", b.cy.toDouble())
+                            put("s", b.s.toDouble())
+                        })
+                        outControls.add(b)
+                    }
+                    nativeIdxList.add(-1)
+                }
+                if (savedObj == null) {
+                    padPrefs.put(dpadSplitKey, toSave.toString())
+                }
+            } else {
+                outControls.add(c)
+                nativeIdxList.add(ni)
+            }
+        }
+        nativeIndexOf = nativeIdxList.toIntArray()
+        return l.copy(controls = outControls)
+    }
+
     /** 布局重读（宿主的版本号或窗口尺寸变了） */
     fun fetchLayout() {
         runCatching {
@@ -477,6 +503,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                     l = PadLayout.parse(JSONObject(Native.padLayout()).toString())
                 }
             }
+            l = applySplitDpad(l)
             layoutVer = l.ver
             layoutW = l.w; layoutH = l.h
             if (l.name != layoutName) { layoutName = l.name; loadTheme() }   // 布局换了（旋转跨过 1.9）：图册与精灵跟着换
@@ -546,13 +573,6 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                 btnGlow[idx] = 1f
                 btnWasHeld[idx] = true
                 btnGlowStartMs[idx] = 0L
-            }
-        }
-        for (dirIdx in 0 until 4) {
-            if ((router.dpadDir and DPAD_DIR_BITS[dirIdx]) != 0L) {
-                dpadGlow[dirIdx] = 1f
-                dpadWasHeld[dirIdx] = true
-                dpadGlowStartMs[dirIdx] = 0L
             }
         }
         lastButtons = out.buttons
@@ -680,8 +700,22 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     /** 写进宿主：位置是窗口的分数（横向按宽高比换一下），大小是系数 */
     private fun writeLayout(ctl: Int, cx: Float, cy: Float, size: Float) {
         val aspect = if (layout.w > 0f && layout.h > 0f) layout.w / layout.h else 1f
+        val c = layout.controls.getOrNull(ctl)
+        if (c != null && c.name in DPAD_SPLIT_NAMES) {
+            val raw = padPrefs.str(dpadSplitKey)
+            val obj = runCatching { if (raw.isNotEmpty()) JSONObject(raw) else JSONObject() }.getOrElse { JSONObject() }
+            obj.put(c.name, JSONObject().apply {
+                put("cx", (cx / aspect).toDouble())
+                put("cy", cy.toDouble())
+                put("s", size.toDouble())
+            })
+            padPrefs.put(dpadSplitKey, obj.toString())
+            return
+        }
+        val ni = nativeIndexOf.getOrElse(ctl) { -1 }
+        if (ni < 0) return
         runCatching {
-            Native.padLayoutSet(ctl, cx / aspect, cy, size)
+            Native.padLayoutSet(ni, cx / aspect, cy, size)
             Native.padLayoutSave()
         }
     }
@@ -690,6 +724,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     fun resetControls() {
         pend.clear()
         controlsCache = null
+        padPrefs.put(dpadSplitKey, "")
         if (hidden.isNotEmpty()) {   // 恢复默认也把藏起来的键放回来
             hidden.clear()
             padPrefs.put(hiddenKey, PadHidden.format(hidden))
@@ -870,10 +905,6 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                     drawDynamicStick(canvas, ctrls, H, a, true)
                     continue
                 }
-                if (c.isDpad) {
-                    if (drawDpadIcons(canvas, c, H, a, f, nowMs)) animNeeded = true
-                    continue
-                }
                 if (c.isMenu) {
                     val held = pressed.contains(i)
                     val glow = if (editing) 0f else updateButtonGlow(i, held, nowMs)
@@ -886,7 +917,6 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                     val hybrid = if (custom == null) hybridButtonBitmap(c.name) else null
                     val bmp = custom ?: hybrid
                     if (bmp != null) {
-                        val f = if (c.hidden) GHOST_ALPHA else 1f
                         val halfBox = min(c.hw, c.hh) * H
                         val cx = c.cx * H
                         val cy = c.cy * H
@@ -898,7 +928,8 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                             val glow = updateButtonGlow(i, pressed.contains(i), nowMs)
                             if (glow > 0f) {
                                 animNeeded = true
-                                val ringR = if (hybrid != null) halfBox * HYBRID_RING_RATIO else halfBox
+                                val ratio = if (c.name in DPAD_SPLIT_NAMES) DPAD_RING_RATIO else HYBRID_RING_RATIO
+                                val ringR = if (hybrid != null) halfBox * ratio else halfBox
                                 drawPressedRingGlow(canvas, cx, cy, ringR, glow, a * f)
                             }
                         }
@@ -937,10 +968,6 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             if (c.isStick && c.name != "stick_r" && editing) {
                 drewLeftStick = true
                 drawAcMirageLeftStick(canvas, c.cx * H, c.cy * H, c.hw * H, a * f, 0f, 0f, 0f, customIcon(c.name))
-                continue
-            }
-            if (c.isDpad) {
-                if (drawDpadIcons(canvas, c, H, a, f, nowMs)) animNeeded = true
                 continue
             }
             if (c.isMenu) {
@@ -1008,7 +1035,8 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                     val glow = updateButtonGlow(i, held, SystemClock.uptimeMillis())
                     if (glow > 0f) {
                         postInvalidateOnAnimation()
-                        val ringR = if (hybrid != null) halfBox * HYBRID_RING_RATIO else halfBox
+                        val ratio = if (c.name in DPAD_SPLIT_NAMES) DPAD_RING_RATIO else HYBRID_RING_RATIO
+                        val ringR = if (hybrid != null) halfBox * ratio else halfBox
                         drawPressedRingGlow(canvas, cx, cy, ringR, glow, a * f)
                     }
                 }
@@ -1033,66 +1061,6 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             }
         }
         if (animNeeded) postInvalidateOnAnimation()
-    }
-
-    private fun updateDpadGlow(dirIdx: Int, held: Boolean, nowMs: Long): Float {
-        if (held) {
-            dpadWasHeld[dirIdx] = true
-            dpadGlow[dirIdx] = 1f
-            dpadGlowStartMs[dirIdx] = 0L
-            return 1f
-        }
-        if (dpadWasHeld[dirIdx]) {
-            dpadWasHeld[dirIdx] = false
-            dpadGlowFrom[dirIdx] = dpadGlow[dirIdx]
-            dpadGlowStartMs[dirIdx] = nowMs
-        }
-        val g = dpadGlow[dirIdx]
-        if (g > 0f) {
-            val u = ((nowMs - dpadGlowStartMs[dirIdx]) / BTN_GLOW_FADE_MS).coerceIn(0f, 1f)
-            val eased = (1f - u) * (1f - u)
-            dpadGlow[dirIdx] = if (u >= 1f) 0f else dpadGlowFrom[dirIdx] * eased
-        }
-        return dpadGlow[dirIdx]
-    }
-
-    private fun drawDpadIcons(
-        canvas: Canvas,
-        c: PadControl,
-        H: Float,
-        a: Float,
-        f: Float,
-        nowMs: Long,
-    ): Boolean {
-        val cx = c.cx * H
-        val cy = c.cy * H
-        val rr = min(c.hw, c.hh) * H
-        val offset = rr * 0.54f
-        val halfBox = rr * 0.40f
-        val ringR = halfBox * DPAD_RING_RATIO
-        var animNeeded = false
-        spPaint.alpha = alphaOf(c, a)
-        for (dirIdx in 0 until 4) {
-            val dx = when (dirIdx) { 2 -> -offset; 3 -> offset; else -> 0f }
-            val dy = when (dirIdx) { 0 -> -offset; 1 -> offset; else -> 0f }
-            val bx = cx + dx
-            val by = cy + dy
-            val bmp = dpadDirBitmap(dirIdx)
-            if (bmp != null) {
-                srcRect.set(0, 0, bmp.width, bmp.height)
-                dstRect.set(bx - halfBox, by - halfBox, bx + halfBox, by + halfBox)
-                canvas.drawBitmap(bmp, srcRect, dstRect, spPaint)
-            }
-            if (!editing) {
-                val held = (router.dpadDir and DPAD_DIR_BITS[dirIdx]) != 0L
-                val glow = updateDpadGlow(dirIdx, held, nowMs)
-                if (glow > 0f) {
-                    animNeeded = true
-                    drawPressedRingGlow(canvas, bx, by, ringR, glow, a * f)
-                }
-            }
-        }
-        return animNeeded
     }
 
     private fun drawMenuPill(
@@ -1410,5 +1378,9 @@ fun padControlLabel(c: PadControl, ctx: Context): String = when {
     c.name == "plus" -> ctx.getString(R.string.editor_ctl_plus)
     c.name == "ls" -> "L3"
     c.name == "rs" -> "R3"
+    c.name == "dpad_up" -> "D-Pad ↑"
+    c.name == "dpad_down" -> "D-Pad ↓"
+    c.name == "dpad_left" -> "D-Pad ←"
+    c.name == "dpad_right" -> "D-Pad →"
     else -> c.name.uppercase()
 }

@@ -142,6 +142,19 @@ fun padResized(c: PadControl, size: Float, scale: Float, cx: Float = c.cx, cy: F
     return c.copy(cx = cx, cy = cy, hw = hw, hh = hh, r = c.r * f, reach = reach, s = size)
 }
 
+fun splitLegacyDpad(d: PadControl, scale: Float): List<PadControl> {
+    val base = min(d.hw, d.hh)
+    val dR = base * 0.42f
+    val reach = max(dR * 0.25f, 0.045f * scale - dR)
+    val offset = base * 0.58f
+    return listOf(
+        PadControl("dpad_up", "button", 1L shl 13, d.cx, d.cy - offset, dR, dR, dR, reach, 1f),
+        PadControl("dpad_down", "button", 1L shl 15, d.cx, d.cy + offset, dR, dR, dR, reach, 1f),
+        PadControl("dpad_left", "button", 1L shl 12, d.cx - offset, d.cy, dR, dR, dR, reach, 1f),
+        PadControl("dpad_right", "button", 1L shl 14, d.cx + offset, d.cy, dR, dR, dR, reach, 1f),
+    )
+}
+
 /** 一次触摸路由的结果：按键位、两个摇杆、属于游戏的触点（数组是复用的：调用方立刻就用掉） */
 class PadOutput {
     var buttons = 0L
