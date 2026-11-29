@@ -288,6 +288,8 @@
     <string name="drawer_stick_hue">Hue</string>
     <string name="drawer_stick_sat">Saturation</string>
     <string name="drawer_stick_val">Brightness</string>
+    <string name="drawer_stick_anchored">Anchored left joystick</string>
+    <string name="drawer_stick_anchored_hint">Keep left stick fixed at its layout position instead of moving to touch</string>
     <string name="drawer_pad_style">Gamepad style</string>
     <string name="drawer_pad_style_pack">Bundled</string>
     <string name="drawer_pad_style_default">Default</string>

@@ -299,7 +299,8 @@ class PadRouter {
      */
     fun route(action: Int, actionIndex: Int, ids: IntArray, xs: FloatArray, ys: FloatArray, n: Int,
               ctrls: List<PadControl>, H: Float, out: PadOutput, W: Float = 0f,
-              cameraSensitivity: Float = 1.0f, nowMs: Long = 0L) {
+              cameraSensitivity: Float = 1.0f, nowMs: Long = 0L,
+              anchoredLeftStick: Boolean = true) {
         val down = action == ACTION_DOWN || action == ACTION_POINTER_DOWN
         val up = action == ACTION_UP || action == ACTION_POINTER_UP
         if (down) {
@@ -317,12 +318,11 @@ class PadRouter {
                     menuOffX = hitCtl.cx * H - x
                     menuOffY = hitCtl.cy * H - y
                 }
-            } else if (hitCtl != null && hitCtl.isStick && W <= 0f) {
+            } else if (hitCtl != null && hitCtl.isStick && (W <= 0f || (anchoredLeftStick && hitCtl.name != "stick_r"))) {
                 held[id] = hit
                 pressed.add(hit)
-                val hw = hitCtl.hw * H; val hh = hitCtl.hh * H
-                val ox = x.coerceIn(hitCtl.cx * H - hw, hitCtl.cx * H + hw)
-                val oy = y.coerceIn(hitCtl.cy * H - hh, hitCtl.cy * H + hh)
+                val ox = hitCtl.cx * H
+                val oy = hitCtl.cy * H
                 stickOx[id] = ox
                 stickOy[id] = oy
                 if (hitCtl.name == "stick_r") {
@@ -331,9 +331,9 @@ class PadRouter {
                     if (leftStickPointerId < 0) { leftStickPointerId = id; leftAnchorX = ox; leftAnchorY = oy }
                 }
             } else if (W > 0f) {
-                // Dynamic half-screen zones + smart left-half fallback to Right Stick (camera) when Left Stick is held
+                // Dynamic half-screen zones + smart left-half fallback to Right Stick (camera) when Left Stick is held or anchored
                 val wantRight = x >= W * 0.5f
-                if (!wantRight && leftStickPointerId < 0) {
+                if (!anchoredLeftStick && !wantRight && leftStickPointerId < 0) {
                     leftStickPointerId = id; leftAnchorX = x; leftAnchorY = y
                     held[id] = STICK_L_SENTINEL
                     stickOx[id] = x; stickOy[id] = y

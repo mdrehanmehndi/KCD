@@ -287,6 +287,8 @@
     <string name="drawer_stick_hue">色相</string>
     <string name="drawer_stick_sat">饱和度</string>
     <string name="drawer_stick_val">亮度</string>
+    <string name="drawer_stick_anchored">固定左摇杆位置</string>
+    <string name="drawer_stick_anchored_hint">左摇杆固定在布局位置，不随按下的位置移动</string>
     <string name="drawer_pad_style">按键风格</string>
     <string name="drawer_pad_style_pack">自带</string>
     <string name="drawer_pad_style_default">默认</string>

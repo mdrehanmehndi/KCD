@@ -162,6 +162,8 @@ fun GameDrawer(
     onCameraSensitivity: (Int) -> Unit,
     stickBorderColor: () -> Int = { 0xFFF2D16B.toInt() },
     onStickBorderColor: (Int) -> Unit = {},
+    anchoredLeftStick: () -> Boolean = { true },
+    onAnchoredLeftStick: (Boolean) -> Unit = {},
     padStyle: () -> PadStyle,
     onPadStyle: (PadStyle) -> Unit,
     hudStats: () -> Boolean,
@@ -295,6 +297,7 @@ fun GameDrawer(
                                     DrawerTab.CONTROLS -> ControlRows(padShown, onPadShown, padOpacity, onPadOpacity,
                                         cameraSensitivity, onCameraSensitivity,
                                         stickBorderColor, onStickBorderColor,
+                                        anchoredLeftStick, onAnchoredLeftStick,
                                         padStyle, onPadStyle, onLayoutEditor, onResetPadLayout,
                                         motionSupported, { motionState }, motionHasGyro,
                                         onMotion = { on, raw ->
@@ -647,6 +650,7 @@ private fun ControlRows(
     padOpacity: () -> Int, onPadOpacity: (Int) -> Unit,
     cameraSensitivity: () -> Int, onCameraSensitivity: (Int) -> Unit,
     stickBorderColor: () -> Int, onStickBorderColor: (Int) -> Unit,
+    anchoredLeftStick: () -> Boolean, onAnchoredLeftStick: (Boolean) -> Unit,
     padStyle: () -> PadStyle, onPadStyle: (PadStyle) -> Unit,
     onLayoutEditor: () -> Unit,
     onResetPadLayout: () -> Unit,
@@ -663,6 +667,7 @@ private fun ControlRows(
     var opacity by remember { mutableStateOf(padOpacity()) }
     var camSens by remember { mutableStateOf(cameraSensitivity()) }
     var stickColor by remember { mutableIntStateOf(stickBorderColor()) }
+    var stickAnchored by remember { mutableStateOf(anchoredLeftStick()) }
     var style by remember { mutableStateOf(padStyle()) }
     var rumble by remember { mutableStateOf(Native.menuGet(2) != 0) }
     // 两个选项的文案（自带 / 默认）：下拉里显示的就是它们
@@ -673,6 +678,10 @@ private fun ControlRows(
     ToggleRow(Icons.Filled.SportsEsports, stringResource(R.string.drawer_virtual_pad), null, shown) { shown = it; onPadShown(it) }
     OpacityRow(opacity) { opacity = it; onPadOpacity(it) }
     CameraSensitivityRow(camSens) { camSens = it; onCameraSensitivity(it) }
+    ToggleRow(Icons.Filled.TouchApp, stringResource(R.string.drawer_stick_anchored), stringResource(R.string.drawer_stick_anchored_hint), stickAnchored) {
+        stickAnchored = it
+        onAnchoredLeftStick(it)
+    }
     StickColorRow(stickColor) { stickColor = it; onStickBorderColor(it) }
     // 按键风格：自带（数据包的主题贴图）或默认（app 里的默认主题包）。只换皮，布局与命中不变
     OptionRow(Icons.Filled.Palette, stringResource(R.string.drawer_pad_style), listOf(packLabel, defaultLabel),

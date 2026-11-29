@@ -59,6 +59,19 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         private const val GHOST_ALPHA = 0.30f   // 藏起来的控件在编辑器里只画这么亮（它只是一团影子）
         private const val BTN_GLOW_FADE_MS = 110f
         private const val HYBRID_RING_RATIO = 170.5f / 186f
+        private const val DPAD_RING_RATIO = 86f / 94f
+        private val DPAD_DIR_RES = intArrayOf(
+            R.drawable.btn_dpad_up,
+            R.drawable.btn_dpad_down,
+            R.drawable.btn_dpad_left,
+            R.drawable.btn_dpad_right,
+        )
+        private val DPAD_DIR_BITS = longArrayOf(
+            1L shl 13, // up
+            1L shl 15, // down
+            1L shl 12, // left
+            1L shl 14, // right
+        )
         private val HYBRID_BUTTON_RES = mapOf(
             "y" to R.drawable.btn_y,
             "b" to R.drawable.btn_b,
@@ -121,6 +134,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
 
     /** 藏起来的控件：也是每个游戏一份（键 pad.hidden.<title id>） */
     private val hiddenKey = PadHidden.key(titleId)
+    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v2" else "pad.defaults_v2.$titleId"
     private var hidden: MutableSet<String> = PadHidden.parse(padPrefs.str(hiddenKey)).toMutableSet()
 
     /** 当前风格：自带（主题贴图）或透明（简化的半透明形状）。它只改绘制，不动输入 */
@@ -187,9 +201,21 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     private val btnGlowStartMs = LongArray(32)
     private val btnGlowFrom = FloatArray(32)
     private val btnWasHeld = BooleanArray(32)
+    private val dpadGlow = FloatArray(4)
+    private val dpadGlowStartMs = LongArray(4)
+    private val dpadGlowFrom = FloatArray(4)
+    private val dpadWasHeld = BooleanArray(4)
 
     private fun hybridButtonBitmap(name: String): Bitmap? {
         val resId = HYBRID_BUTTON_RES[name.lowercase()] ?: return null
+        if (hybridIcons.containsKey(resId)) return hybridIcons[resId]
+        val bmp = runCatching { BitmapFactory.decodeResource(resources, resId) }.getOrNull()
+        hybridIcons[resId] = bmp
+        return bmp
+    }
+
+    private fun dpadDirBitmap(dirIdx: Int): Bitmap? {
+        val resId = DPAD_DIR_RES.getOrNull(dirIdx) ?: return null
         if (hybridIcons.containsKey(resId)) return hybridIcons[resId]
         val bmp = runCatching { BitmapFactory.decodeResource(resources, resId) }.getOrNull()
         hybridIcons[resId] = bmp
@@ -234,7 +260,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         get() = padPrefs.str(KEY_OPACITY).toIntOrNull() ?: 60
         set(v) { padPrefs.put(KEY_OPACITY, v.coerceIn(10, 100).toString()); pushPrefs(); invalidate() }
     var cameraSensitivity: Int
-        get() = (padPrefs.str(KEY_CAMERA_SENS).toIntOrNull() ?: 100).coerceIn(50, 300)
+        get() = (padPrefs.str(KEY_CAMERA_SENS).toIntOrNull() ?: 300).coerceIn(50, 300)
         set(v) { padPrefs.put(KEY_CAMERA_SENS, v.coerceIn(50, 300).toString()) }
     var stickBorderColor: Int
         get() = prefs.prefs.getInt(PrefsStore.PAD_STICK_COLOR, PrefsStore.DEFAULT_STICK_COLOR)
@@ -245,6 +271,11 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             stickSweepColor = 0
             stickSweepShader = null
             invalidate()
+        }
+    var anchoredLeftStick: Boolean
+        get() = prefs.prefs.getBoolean(PrefsStore.PAD_STICK_ANCHORED, true)
+        set(v) {
+            prefs.prefs.edit().putBoolean(PrefsStore.PAD_STICK_ANCHORED, v).apply()
         }
 
     private var cameraLoopRunning = false
@@ -313,8 +344,12 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             padPrefs.put(shownKey, when {
                 old.contains(shownKey) -> old.getBoolean(shownKey, true)
                 old.contains(KEY_SHOWN) -> old.getBoolean(KEY_SHOWN, true)   // 旧版的全局开关
-                else -> packSaysHidden()
+                else -> true
             })
+        }
+        if (!padPrefs.contains(hiddenKey)) {
+            hidden.add("stick_r")
+            padPrefs.put(hiddenKey, PadHidden.format(hidden))
         }
         if (!padPrefs.contains(KEY_OPACITY)) padPrefs.put(KEY_OPACITY, prefs.str(KEY_OPACITY, "60"))
         // 风格：玩家上次选的那套（没选过或认不出来就是自带）
@@ -419,8 +454,28 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     fun fetchLayout() {
         runCatching {
             val o = JSONObject(Native.padLayout())
-            val l = PadLayout.parse(o.toString())
+            var l = PadLayout.parse(o.toString())
             if (l.w <= 0f || l.h <= 0f) return   // 宿主还没拿到窗口：这份布局没有意义，等下一次
+            if (!padPrefs.contains(defaultsV2Key) && l.controls.isNotEmpty()) {
+                padPrefs.put(defaultsV2Key, true)
+                val aspect = l.w / l.h
+                var changed = false
+                for ((i, c) in l.controls.withIndex()) {
+                    val targetScale = when (c.name) {
+                        "stick_l" -> 0.85f
+                        "stick_r" -> 0.5f
+                        else -> null
+                    }
+                    if (targetScale != null && kotlin.math.abs(c.s - 1f) < 0.02f) {
+                        Native.padLayoutSet(i, c.cx / aspect, c.cy, targetScale)
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    Native.padLayoutSave()
+                    l = PadLayout.parse(JSONObject(Native.padLayout()).toString())
+                }
+            }
             layoutVer = l.ver
             layoutW = l.w; layoutH = l.h
             if (l.name != layoutName) { layoutName = l.name; loadTheme() }   // 布局换了（旋转跨过 1.9）：图册与精灵跟着换
@@ -458,7 +513,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         val ctrls = answerControls()
         // actionMasked，不是 action：getAction() 给的是「动作 | 手指下标 << 8」的合成值，
         // 第二根手指的 POINTER_DOWN 是 261 而不是 5，路由就认不出来（那样两个键不能一起按）
-        router.route(e.actionMasked, e.actionIndex, tIds, tXs, tYs, n, ctrls, height.toFloat(), out, width.toFloat(), cameraSensitivity / 100f, e.eventTime)
+        router.route(e.actionMasked, e.actionIndex, tIds, tXs, tYs, n, ctrls, height.toFloat(), out, width.toFloat(), cameraSensitivity / 100f, e.eventTime, anchoredLeftStick)
         // 菜单按钮：拖动就是挪按钮（立刻存进宿主的布局），点按就是开抽屉
         if (router.menuPointer >= 0) {
             val i = tIds.indexOf(router.menuPointer)
@@ -490,6 +545,13 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                 btnGlow[idx] = 1f
                 btnWasHeld[idx] = true
                 btnGlowStartMs[idx] = 0L
+            }
+        }
+        for (dirIdx in 0 until 4) {
+            if ((router.dpadDir and DPAD_DIR_BITS[dirIdx]) != 0L) {
+                dpadGlow[dirIdx] = 1f
+                dpadWasHeld[dirIdx] = true
+                dpadGlowStartMs[dirIdx] = 0L
             }
         }
         lastButtons = out.buttons
@@ -772,6 +834,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             // 装饰：在别的下面（宿主 ov_theme_draw 也是先画装饰）
             for ((i, c) in ctrls.withIndex()) {
                 if (c.hidden && !editing) continue   // 藏起来的：对局里不画，编辑器里画成幽灵
+                if (c.isDpad || c.isMenu || (c.isStick && c.name != "stick_r")) continue
                 if (c.kind == "button" && (customIcon(c.name) != null || hybridButtonBitmap(c.name) != null)) continue
                 val set = spriteOf.getOrNull(i) ?: continue
                 spPaint.alpha = alphaOf(c, a)
@@ -782,8 +845,39 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             val nowMs = SystemClock.uptimeMillis()
             for ((i, c) in ctrls.withIndex()) {
                 if (c.hidden && !editing) continue
-                if (c.isStick && !editing && router.isStickActive(c.name == "stick_r")) {
-                    drawDynamicStick(canvas, ctrls, H, a, c.name == "stick_r")
+                val f = if (c.hidden) GHOST_ALPHA else 1f
+                if (c.isStick && c.name != "stick_r") {
+                    if (!editing) {
+                        val active = router.isStickActive(false)
+                        val expand = updateLeftExpand(active)
+                        if (active) {
+                            leftLastAnchorX = router.stickAnchorX(false)
+                            leftLastAnchorY = router.stickAnchorY(false)
+                        }
+                        val idleX = c.cx * H
+                        val idleY = c.cy * H
+                        val cx = if (active) leftLastAnchorX else if (expand > 0.001f && leftLastAnchorX > 0f) idleX + (leftLastAnchorX - idleX) * expand else idleX
+                        val cy = if (active) leftLastAnchorY else if (expand > 0.001f && leftLastAnchorY > 0f) idleY + (leftLastAnchorY - idleY) * expand else idleY
+                        val vis = a * f * (0.65f + 0.35f * expand)
+                        drawAcMirageLeftStick(canvas, cx, cy, c.hw * H, vis, expand, router.knobs[0], router.knobs[1], customIcon(c.name))
+                    } else {
+                        drawAcMirageLeftStick(canvas, c.cx * H, c.cy * H, c.hw * H, a * f, 0f, 0f, 0f, customIcon(c.name))
+                    }
+                    continue
+                }
+                if (c.isStick && !editing && router.isStickActive(true)) {
+                    drawDynamicStick(canvas, ctrls, H, a, true)
+                    continue
+                }
+                if (c.isDpad) {
+                    if (drawDpadIcons(canvas, c, H, a, f, nowMs)) animNeeded = true
+                    continue
+                }
+                if (c.isMenu) {
+                    val held = pressed.contains(i)
+                    val glow = if (editing) 0f else updateButtonGlow(i, held, nowMs)
+                    if (glow > 0f) animNeeded = true
+                    drawMenuPill(canvas, c, H, a, f, held, glow)
                     continue
                 }
                 if (c.kind == "button") {
@@ -834,9 +928,27 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         // Clean minimal translucent neutral vector style (no bluish glow)
         var drewLeftStick = false
         var drewRightStick = false
+        var animNeeded = false
+        val nowMs = SystemClock.uptimeMillis()
         for ((i, c) in ctrls.withIndex()) {
             if (c.hidden && !editing) continue
             val f = if (c.hidden) GHOST_ALPHA else 1f
+            if (c.isStick && c.name != "stick_r" && editing) {
+                drewLeftStick = true
+                drawAcMirageLeftStick(canvas, c.cx * H, c.cy * H, c.hw * H, a * f, 0f, 0f, 0f, customIcon(c.name))
+                continue
+            }
+            if (c.isDpad) {
+                if (drawDpadIcons(canvas, c, H, a, f, nowMs)) animNeeded = true
+                continue
+            }
+            if (c.isMenu) {
+                val held = pressed.contains(i)
+                val glow = if (editing) 0f else updateButtonGlow(i, held, nowMs)
+                if (glow > 0f) animNeeded = true
+                drawMenuPill(canvas, c, H, a, f, held, glow)
+                continue
+            }
             if (c.isStick && !editing) {
                 val isRight = c.name == "stick_r"
                 if (isRight) drewRightStick = true else drewLeftStick = true
@@ -918,6 +1030,127 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             if (!drewRightStick && router.isStickActive(true)) {
                 drawDynamicStick(canvas, ctrls, H, a, true)
             }
+        }
+        if (animNeeded) postInvalidateOnAnimation()
+    }
+
+    private fun updateDpadGlow(dirIdx: Int, held: Boolean, nowMs: Long): Float {
+        if (held) {
+            dpadWasHeld[dirIdx] = true
+            dpadGlow[dirIdx] = 1f
+            dpadGlowStartMs[dirIdx] = 0L
+            return 1f
+        }
+        if (dpadWasHeld[dirIdx]) {
+            dpadWasHeld[dirIdx] = false
+            dpadGlowFrom[dirIdx] = dpadGlow[dirIdx]
+            dpadGlowStartMs[dirIdx] = nowMs
+        }
+        val g = dpadGlow[dirIdx]
+        if (g > 0f) {
+            val u = ((nowMs - dpadGlowStartMs[dirIdx]) / BTN_GLOW_FADE_MS).coerceIn(0f, 1f)
+            val eased = (1f - u) * (1f - u)
+            dpadGlow[dirIdx] = if (u >= 1f) 0f else dpadGlowFrom[dirIdx] * eased
+        }
+        return dpadGlow[dirIdx]
+    }
+
+    private fun drawDpadIcons(
+        canvas: Canvas,
+        c: PadControl,
+        H: Float,
+        a: Float,
+        f: Float,
+        nowMs: Long,
+    ): Boolean {
+        val cx = c.cx * H
+        val cy = c.cy * H
+        val rr = min(c.hw, c.hh) * H
+        val offset = rr * 0.54f
+        val halfBox = rr * 0.40f
+        val ringR = halfBox * DPAD_RING_RATIO
+        var animNeeded = false
+        spPaint.alpha = alphaOf(c, a)
+        for (dirIdx in 0 until 4) {
+            val dx = when (dirIdx) { 2 -> -offset; 3 -> offset; else -> 0f }
+            val dy = when (dirIdx) { 0 -> -offset; 1 -> offset; else -> 0f }
+            val bx = cx + dx
+            val by = cy + dy
+            val bmp = dpadDirBitmap(dirIdx)
+            if (bmp != null) {
+                srcRect.set(0, 0, bmp.width, bmp.height)
+                dstRect.set(bx - halfBox, by - halfBox, bx + halfBox, by + halfBox)
+                canvas.drawBitmap(bmp, srcRect, dstRect, spPaint)
+            }
+            if (!editing) {
+                val held = (router.dpadDir and DPAD_DIR_BITS[dirIdx]) != 0L
+                val glow = updateDpadGlow(dirIdx, held, nowMs)
+                if (glow > 0f) {
+                    animNeeded = true
+                    drawPressedRingGlow(canvas, bx, by, ringR, glow, a * f)
+                }
+            }
+        }
+        return animNeeded
+    }
+
+    private fun drawMenuPill(
+        canvas: Canvas,
+        c: PadControl,
+        H: Float,
+        a: Float,
+        f: Float,
+        held: Boolean,
+        glow: Float,
+    ) {
+        val cx = c.cx * H
+        val cy = c.cy * H
+        val pillW = max(c.hw * H * 1.9f, H * 0.068f)
+        val pillH = max(c.hh * H * 0.92f, H * 0.032f)
+        val rx = pillH * 0.5f
+        val idleDim = if (held || glow > 0f) 1f else 0.72f
+        val vis = a * f * idleDim
+
+        dstRect.set(cx - pillW * 0.5f, cy - pillH * 0.5f, cx + pillW * 0.5f, cy + pillH * 0.5f)
+        fill.color = Color.argb((86 * vis).toInt().coerceIn(0, 255), 12, 14, 18)
+        canvas.drawRoundRect(dstRect, rx, rx, fill)
+
+        val borderStroke = max(1.6f, H * 0.0022f)
+        line.color = Color.argb((125 * vis).toInt().coerceIn(0, 255), 210, 214, 220)
+        line.strokeWidth = borderStroke
+        canvas.drawRoundRect(dstRect, rx, rx, line)
+
+        // Centered white "≡" with rounded caps
+        val barHalfW = pillW * 0.19f
+        val barGap = pillH * 0.22f
+        val prevCap = line.strokeCap
+        line.strokeCap = Paint.Cap.ROUND
+        line.color = Color.argb((215 * vis).toInt().coerceIn(0, 255), 255, 255, 255)
+        line.strokeWidth = max(2f, pillH * 0.095f)
+        for (row in -1..1) {
+            val ly = cy + row * barGap
+            canvas.drawLine(cx - barHalfW, ly, cx + barHalfW, ly, line)
+        }
+        line.strokeCap = prevCap
+
+        if (glow > 0f) {
+            val coreW = max(2.2f, pillH * 0.11f)
+            val gAlpha = glow * a * f
+            line.color = Color.argb((38 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+            line.strokeWidth = coreW * 3.4f
+            canvas.drawRoundRect(dstRect, rx, rx, line)
+
+            line.color = Color.argb((74 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+            line.strokeWidth = coreW * 2.1f
+            canvas.drawRoundRect(dstRect, rx, rx, line)
+
+            line.color = Color.argb((125 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+            line.strokeWidth = coreW * 1.45f
+            canvas.drawRoundRect(dstRect, rx, rx, line)
+
+            line.color = Color.argb((250 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+            line.strokeWidth = coreW
+            canvas.drawRoundRect(dstRect, rx, rx, line)
         }
     }
 
