@@ -9,10 +9,12 @@ graphics	nvn
 lan	1
 vulkan_driver	turnip
 pacing	fixed30
+setting	rumble=1
+setting	docked=1
 env	DM_VK_FRONT=2
 env	DM_GPU_TURBO=1
 env	DM_VK_CB_DRAWS=0
-env	DM_VK_ASYNC_PIPE=0
+env	DM_VK_ASYNC_PIPE=1
 env	DM_VK_ORDER_KEEP=0
 env	DM_VK_NAN_SANITIZE=1
 env	DM_VK_EXPAND_320X180=1

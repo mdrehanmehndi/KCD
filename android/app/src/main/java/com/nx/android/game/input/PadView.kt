@@ -127,7 +127,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
 
     /** 藏起来的控件：也是每个游戏一份（键 pad.hidden.<title id>） */
     private val hiddenKey = PadHidden.key(titleId)
-    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v4" else "pad.defaults_v4.$titleId"
+    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v5" else "pad.defaults_v5.$titleId"
     private val dpadSplitKey = if (titleId.isNullOrEmpty()) "pad.dpad_split" else "pad.dpad_split.$titleId"
     private var nativeIndexOf = IntArray(0)
     private var hidden: MutableSet<String> = PadHidden.parse(padPrefs.str(hiddenKey)).toMutableSet()
@@ -495,21 +495,21 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                 var changed = false
                 for ((i, c) in l.controls.withIndex()) {
                     val spec = when (c.name.lowercase()) {
-                        "menu" -> Triple(0.494f, 0.086f, 1.0f)
-                        "plus" -> Triple(0.966f, 0.146f, 1.0f)
-                        "minus" -> Triple(0.125f, 0.253f, 1.0f)
-                        "l" -> Triple(0.167f, 0.366f, 1.0f)
-                        "r" -> Triple(0.787f, 0.346f, 1.0f)
-                        "rs", "r3" -> Triple(0.041f, 0.460f, 1.0f)
-                        "zl" -> Triple(0.739f, 0.522f, 1.0f)
-                        "b" -> Triple(0.839f, 0.518f, 1.2f)
-                        "x" -> Triple(0.933f, 0.494f, 1.4f)
-                        "y" -> Triple(0.930f, 0.618f, 1.4f)
-                        "zr" -> Triple(0.803f, 0.661f, 1.38f)
-                        "stick_l" -> Triple(0.105f, 0.758f, 0.85f)
-                        "a" -> Triple(0.932f, 0.753f, 1.4f)
-                        "ls", "l3" -> Triple(0.809f, 0.818f, 1.05f)
-                        "stick_r" -> Triple(0.674f, 0.845f, 0.5f)
+                        "menu" -> Triple(0.4940f, 0.0860f, 1.000f)
+                        "plus" -> Triple(0.9660f, 0.1460f, 1.000f)
+                        "minus" -> Triple(0.1250f, 0.2530f, 1.000f)
+                        "l" -> Triple(0.0684f, 0.4776f, 1.150f)
+                        "r" -> Triple(0.7022f, 0.6685f, 1.300f)
+                        "rs", "r3" -> Triple(0.9325f, 0.3935f, 1.000f)
+                        "zl" -> Triple(0.7927f, 0.4534f, 1.250f)
+                        "b" -> Triple(0.1671f, 0.3750f, 1.000f)
+                        "x" -> Triple(0.9413f, 0.8370f, 0.800f)
+                        "y" -> Triple(0.9372f, 0.6253f, 0.800f)
+                        "zr" -> Triple(0.7748f, 0.8016f, 1.550f)
+                        "stick_l" -> Triple(0.1571f, 0.6753f, 0.800f)
+                        "a" -> Triple(0.9343f, 0.5120f, 1.000f)
+                        "ls", "l3" -> Triple(0.9384f, 0.7292f, 0.950f)
+                        "stick_r" -> Triple(0.6303f, 0.9234f, 0.500f)
                         else -> null
                     }
                     if (spec != null) {

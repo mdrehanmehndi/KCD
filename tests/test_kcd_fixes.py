@@ -117,7 +117,7 @@ class KcdProfilesTest(unittest.TestCase):
             self.assertEqual(ap.status, status)
             self.assertEqual(ap.vulkan_driver, 'turnip')
             env = set(ap.env)
-            for req in ('DM_VK_FRONT=2', 'DM_GPU_TURBO=1', 'DM_VK_CB_DRAWS=0', 'DM_VK_ASYNC_PIPE=0',
+            for req in ('DM_VK_FRONT=2', 'DM_GPU_TURBO=1', 'DM_VK_CB_DRAWS=0', 'DM_VK_ASYNC_PIPE=1',
                         'DM_VK_ORDER_KEEP=0', 'DM_VK_NAN_SANITIZE=1', 'DM_VK_EXPAND_320X180=1',
                         'DM_VK_C2_FAST=1', 'DM_VK_MT_REPLAY=1', 'DM_VK_ZCOPY_SNAPSHOT=1', 'DM_VK_SUBGROUP_PIN=64', 'DM_FPS_TARGET=30', 'DM_ADAPTIVE_FPS=0'):
                 self.assertIn(req, env, f'{tid}: missing {req}')

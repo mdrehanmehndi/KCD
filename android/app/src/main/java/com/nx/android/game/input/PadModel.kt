@@ -439,15 +439,16 @@ class PadRouter {
                 val ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
                 val oy = stickOy[id] ?: if (c >= 0) ctrls[c].cy * H else y
                 val hw = stickRadius(right == 1, ctrls, H)
-                val sx0 = (x - ox) / hw; val sy0 = (y - oy) / hw
+                val effHw = if (right == 0) hw * LEFT_STICK_THROW_FRACTION else hw
+                val dead = if (right == 0) LEFT_STICK_DEADZONE else STICK_DEAD
+                val sx0 = (x - ox) / effHw; val sy0 = (y - oy) / effHw
                 val mm = sqrt(sx0 * sx0 + sy0 * sy0)
                 var ux = 0f; var uy = 0f
-                if (mm > STICK_DEAD) {
-                    var v = min((mm - STICK_DEAD) / (1f - STICK_DEAD), 1f)
-                    if (right == 1) v *= 0.7f + 0.3f * v
-                    ux = sx0 / mm * v; uy = sy0 / mm * v
-                    if (ux > 1f) ux = 1f else if (ux < -1f) ux = -1f
-                    if (uy > 1f) uy = 1f else if (uy < -1f) uy = -1f
+                if (mm > dead) {
+                    var v = ((mm - dead) / (1f - dead)).coerceIn(0f, 1f)
+                    v = if (right == 1) v * (0.7f + 0.3f * v) else v.pow(LEFT_STICK_CURVE_EXP).coerceIn(0f, 1f)
+                    ux = (sx0 / mm * v).coerceIn(-1f, 1f)
+                    uy = (sy0 / mm * v).coerceIn(-1f, 1f)
                 }
                 knob[right * 2] = ux; knob[right * 2 + 1] = uy
                 val sens = if (right == 1) cameraSensitivity.coerceIn(0.5f, 2.5f) else 1f
@@ -521,6 +522,9 @@ class PadRouter {
     companion object {
         const val STICK_MAX = 32767
         const val STICK_DEAD = 0.02f    // 摇杆落点周围的死区（占摇杆半径的比例）
+        const val LEFT_STICK_DEADZONE = 0.04f
+        const val LEFT_STICK_THROW_FRACTION = 0.55f
+        const val LEFT_STICK_CURVE_EXP = 0.75f
         const val DRAG_SLOP = 0.02f      // 手指按在菜单按钮上又走了这么远（窗口高度的比例），就是拖动而不是点按
         const val DEFAULT_STICK_RADIUS = 0.12f
         const val TURN_360_BUDGET = 0.85f

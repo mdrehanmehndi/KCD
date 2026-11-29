@@ -50,12 +50,13 @@ class PadStickTest {
 
     @Test
     fun `a thumb on the rim has output right away`() {
-        // 按在摇杆中心偏右一点（离中心 0.04，摇杆半径 0.08），再往右拖 0.04：有输出
+        // 按在摇杆中心偏右一点（离中心 0.04，摇杆半径 0.08），再往右拖 0.04：在缩小的有效行程下已达高偏转
         val out = dragTo(0.5f + 0.04f, 0.8f, 0.5f + 0.08f, 0.8f)
         assertTrue("the stick moved to the right", out.lx > 0)
-        // 偏移是 (0.08 - 0.04) / 0.08 = 0.5，出了死区后按剩下的行程重标定：(0.5 - 0.05) / 0.95
-        val v = 0.5f
-        val expect = (((v - PadRouter.STICK_DEAD) / (1f - PadRouter.STICK_DEAD)) * PadRouter.STICK_MAX).toInt()
+        // 0.04 / (0.08 * 0.55) = 0.909，应用 deadzone=0.04 与 0.75 次幂曲线
+        val mm = 0.04f / (0.08f * PadRouter.LEFT_STICK_THROW_FRACTION)
+        val lin = ((mm - PadRouter.LEFT_STICK_DEADZONE) / (1f - PadRouter.LEFT_STICK_DEADZONE)).coerceIn(0f, 1f)
+        val expect = (Math.pow(lin.toDouble(), PadRouter.LEFT_STICK_CURVE_EXP.toDouble()).toFloat() * PadRouter.STICK_MAX).toInt()
         assertEquals(expect, out.lx)
     }
 

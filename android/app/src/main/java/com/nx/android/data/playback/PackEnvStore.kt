@@ -78,6 +78,80 @@ internal object PackEnvStore {
         }
     }
 
+    private val KCD_TITLE_IDS = setOf("010021601C496000", "0100650018FE0000")
+
+    private val KCD_FORCED_ENV = linkedMapOf(
+        "DM_GPU_TURBO" to "1",
+        "DM_VK_ASYNC_PIPE" to "1",
+    )
+
+    private val KCD_DEFAULT_ENV = linkedMapOf(
+        "DM_LANG" to "en-US",
+        "DM_FPS_TARGET" to "30",
+        "DM_ADAPTIVE_FPS" to "0",
+        "DM_VK_FRONT" to "2",
+        "DM_GPU_TURBO" to "1",
+        "DM_VK_CB_DRAWS" to "0",
+        "DM_VK_ASYNC_PIPE" to "1",
+        "DM_VK_ORDER_KEEP" to "0",
+        "DM_VK_NAN_SANITIZE" to "1",
+        "DM_VK_EXPAND_320X180" to "1",
+        "DM_VK_C2_FAST" to "1",
+        "DM_VK_MT_REPLAY" to "1",
+        "DM_VK_ZCOPY_SNAPSHOT" to "1",
+        "DM_VK_SUBGROUP_PIN" to "64",
+    )
+
+    private val KCD_REMOVED_ENV = setOf("DM_PIN_REPLAY", "DM_RENDER_SCALE")
+
+    /**
+     * Ensures cached KCD `env.txt` files receive verified performance defaults on upgrade
+     * while preserving dynamic path rows (DM_ROMFS, DM_SHARED_FONT, DM_SHARED_FONT_EXT, DM_VK_DRIVER)
+     * and removing deprecated flags (DM_PIN_REPLAY, DM_RENDER_SCALE).
+     */
+    fun ensureKcdDefaults(pack: File, titleId: String?) {
+        if (titleId == null || titleId.uppercase() !in KCD_TITLE_IDS) return
+        val env = File(pack, "env.txt")
+        if (!env.isFile) return
+        val existing = lines(pack)
+        val presentKeys = HashSet<String>()
+        val out = ArrayList<String>(existing.size + KCD_DEFAULT_ENV.size)
+        var changed = false
+        for (l in existing) {
+            val (k, v) = splitRow(l)
+            if (k in KCD_REMOVED_ENV) {
+                changed = true
+                continue
+            }
+            if (k in KCD_FORCED_ENV) {
+                val target = KCD_FORCED_ENV.getValue(k)
+                presentKeys.add(k)
+                if (v != target) {
+                    out.add("$k=$target")
+                    changed = true
+                } else {
+                    out.add(l)
+                }
+            } else {
+                if (k.isNotEmpty()) presentKeys.add(k)
+                out.add(l)
+            }
+        }
+        for ((k, v) in KCD_DEFAULT_ENV) {
+            if (k !in presentKeys) {
+                out.add("$k=$v")
+                changed = true
+            }
+        }
+        if (!changed) return
+        val tmp = File(pack, "env.txt.new")
+        tmp.writeText((out + "").joinToString("\n"), Charsets.UTF_8)
+        if (!tmp.renameTo(env)) {
+            env.writeText((out + "").joinToString("\n"), Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
     private fun lines(pack: File): List<String> =   // env.txt: the rows and the porter's comments, both (set() only rewrites its own two rows)
         try { File(pack, "env.txt").readText(Charsets.UTF_8).split('\n').map { it.trimEnd('\r') }.filter { it.isNotEmpty() } }
         catch (e: Exception) { emptyList() }
