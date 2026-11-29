@@ -283,6 +283,10 @@
     <string name="drawer_virtual_pad">虚拟手柄</string>
     <string name="drawer_pad_opacity">手柄不透明度</string>
     <string name="drawer_camera_sensitivity">视角灵敏度</string>
+    <string name="drawer_stick_color">摇杆边框颜色</string>
+    <string name="drawer_stick_hue">色相</string>
+    <string name="drawer_stick_sat">饱和度</string>
+    <string name="drawer_stick_val">亮度</string>
     <string name="drawer_pad_style">按键风格</string>
     <string name="drawer_pad_style_pack">自带</string>
     <string name="drawer_pad_style_default">默认</string>

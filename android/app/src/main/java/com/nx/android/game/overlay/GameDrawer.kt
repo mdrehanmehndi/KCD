@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -71,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -156,6 +160,8 @@ fun GameDrawer(
     onPadOpacity: (Int) -> Unit,
     cameraSensitivity: () -> Int,
     onCameraSensitivity: (Int) -> Unit,
+    stickBorderColor: () -> Int = { 0xFFF2D16B.toInt() },
+    onStickBorderColor: (Int) -> Unit = {},
     padStyle: () -> PadStyle,
     onPadStyle: (PadStyle) -> Unit,
     hudStats: () -> Boolean,
@@ -288,6 +294,7 @@ fun GameDrawer(
                                         else FrameGenRows(settings, status)
                                     DrawerTab.CONTROLS -> ControlRows(padShown, onPadShown, padOpacity, onPadOpacity,
                                         cameraSensitivity, onCameraSensitivity,
+                                        stickBorderColor, onStickBorderColor,
                                         padStyle, onPadStyle, onLayoutEditor, onResetPadLayout,
                                         motionSupported, { motionState }, motionHasGyro,
                                         onMotion = { on, raw ->
@@ -639,6 +646,7 @@ private fun ControlRows(
     padShown: () -> Boolean, onPadShown: (Boolean) -> Unit,
     padOpacity: () -> Int, onPadOpacity: (Int) -> Unit,
     cameraSensitivity: () -> Int, onCameraSensitivity: (Int) -> Unit,
+    stickBorderColor: () -> Int, onStickBorderColor: (Int) -> Unit,
     padStyle: () -> PadStyle, onPadStyle: (PadStyle) -> Unit,
     onLayoutEditor: () -> Unit,
     onResetPadLayout: () -> Unit,
@@ -654,6 +662,7 @@ private fun ControlRows(
     var shown by remember { mutableStateOf(padShown()) }
     var opacity by remember { mutableStateOf(padOpacity()) }
     var camSens by remember { mutableStateOf(cameraSensitivity()) }
+    var stickColor by remember { mutableIntStateOf(stickBorderColor()) }
     var style by remember { mutableStateOf(padStyle()) }
     var rumble by remember { mutableStateOf(Native.menuGet(2) != 0) }
     // 两个选项的文案（自带 / 默认）：下拉里显示的就是它们
@@ -664,6 +673,7 @@ private fun ControlRows(
     ToggleRow(Icons.Filled.SportsEsports, stringResource(R.string.drawer_virtual_pad), null, shown) { shown = it; onPadShown(it) }
     OpacityRow(opacity) { opacity = it; onPadOpacity(it) }
     CameraSensitivityRow(camSens) { camSens = it; onCameraSensitivity(it) }
+    StickColorRow(stickColor) { stickColor = it; onStickBorderColor(it) }
     // 按键风格：自带（数据包的主题贴图）或默认（app 里的默认主题包）。只换皮，布局与命中不变
     OptionRow(Icons.Filled.Palette, stringResource(R.string.drawer_pad_style), listOf(packLabel, defaultLabel),
         if (style == PadStyle.DEFAULT) defaultLabel else packLabel) { name ->
@@ -897,6 +907,119 @@ private fun CameraSensitivityRow(sensitivity: Int, onChange: (Int) -> Unit) {
         Slider(value = sensitivity.toFloat(), valueRange = 50f..300f,
                onValueChange = { onChange(it.toInt()) },
                modifier = Modifier.padding(start = 30.dp))
+    }
+}
+
+private val STICK_COLOR_PRESETS = intArrayOf(
+    0xFFF2D16B.toInt(), // Gold
+    0xFFFFFFFF.toInt(), // White
+    0xFF4DD0E1.toInt(), // Cyan
+    0xFFFFB300.toInt(), // Amber
+    0xFFEF5350.toInt(), // Crimson
+    0xFF66BB6A.toInt(), // Emerald
+    0xFFAB47BC.toInt(), // Violet
+)
+
+@Composable
+private fun StickColorRow(color: Int, onChange: (Int) -> Unit) {
+    val initHsv = remember(color) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) }
+    }
+    var hue by remember { mutableFloatStateOf(initHsv[0]) }
+    var sat by remember { mutableFloatStateOf(initHsv[1]) }
+    var valBri by remember { mutableFloatStateOf(initHsv[2]) }
+    val hueBrush = remember {
+        Brush.horizontalGradient(
+            listOf(
+                Color(0xFFFF0000),
+                Color(0xFFFFFF00),
+                Color(0xFF00FF00),
+                Color(0xFF00FFFF),
+                Color(0xFF0000FF),
+                Color(0xFFFF00FF),
+                Color(0xFFFF0000),
+            )
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Palette, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.drawer_stick_color), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(color))
+                    .border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), CircleShape),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 30.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (preset in STICK_COLOR_PRESETS) {
+                val selected = (preset or (0xFF shl 24)) == (color or (0xFF shl 24))
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(preset))
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.35f),
+                            shape = CircleShape,
+                        )
+                        .clickable {
+                            val hsv = FloatArray(3)
+                            android.graphics.Color.colorToHSV(preset, hsv)
+                            hue = hsv[0]; sat = hsv[1]; valBri = hsv[2]
+                            onChange(preset)
+                        },
+                )
+            }
+        }
+        Column(Modifier.padding(start = 30.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.drawer_stick_hue), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("${hue.toInt()}°", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(hueBrush))
+            Slider(
+                value = hue,
+                valueRange = 0f..360f,
+                onValueChange = {
+                    hue = it
+                    onChange(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, valBri)))
+                },
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.drawer_stick_sat), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("${(sat * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Slider(
+                value = sat,
+                valueRange = 0f..1f,
+                onValueChange = {
+                    sat = it
+                    onChange(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, valBri)))
+                },
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.drawer_stick_val), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("${(valBri * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Slider(
+                value = valBri,
+                valueRange = 0.15f..1f,
+                onValueChange = {
+                    valBri = it
+                    onChange(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, valBri)))
+                },
+            )
+        }
     }
 }
 

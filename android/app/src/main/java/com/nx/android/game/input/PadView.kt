@@ -7,14 +7,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.SweepGradient
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Toast
@@ -24,6 +28,8 @@ import com.nx.android.game.Native
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -51,6 +57,24 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         private const val TAP_MS = 14      // 按下那一下的时长（照旧宿主 haptics_android.c 的 vib_tap）
         private const val TAP_AMP = 140    // 它的振幅（1..255）
         private const val GHOST_ALPHA = 0.30f   // 藏起来的控件在编辑器里只画这么亮（它只是一团影子）
+        private const val BTN_GLOW_FADE_MS = 110f
+        private const val HYBRID_RING_RATIO = 170.5f / 186f
+        private val HYBRID_BUTTON_RES = mapOf(
+            "y" to R.drawable.btn_y,
+            "b" to R.drawable.btn_b,
+            "a" to R.drawable.btn_a,
+            "x" to R.drawable.btn_x,
+            "l" to R.drawable.btn_l,
+            "zl" to R.drawable.btn_zl,
+            "r" to R.drawable.btn_r,
+            "zr" to R.drawable.btn_zr,
+            "ls" to R.drawable.btn_l3,
+            "l3" to R.drawable.btn_l3,
+            "rs" to R.drawable.btn_r3,
+            "r3" to R.drawable.btn_r3,
+            "minus" to R.drawable.btn_minus,
+            "plus" to R.drawable.btn_plus,
+        )
     }
 
     /** 主题从哪来：自带读数据包的 overlay/，默认读 app 里的默认主题包 */
@@ -137,6 +161,20 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val stickGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val stickPath = Path()
+    private var stickSweepColor = 0
+    private var stickSweepShader: SweepGradient? = null
+    private var wasLeftActive = false
+    private var leftExpand = 0f
+    private var leftAnimStartMs = 0L
+    private var leftAnimFrom = 0f
+    private var leftAnimTo = 0f
+    private var leftLastAnchorX = 0f
+    private var leftLastAnchorY = 0f
     private val ghostLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }   // 幽灵的虚线框
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val spPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -144,6 +182,19 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     private val srcRect = Rect()
     private val dstRect = RectF()
     private val customIcons = HashMap<String, Bitmap?>()
+    private val hybridIcons = HashMap<Int, Bitmap?>()
+    private val btnGlow = FloatArray(32)
+    private val btnGlowStartMs = LongArray(32)
+    private val btnGlowFrom = FloatArray(32)
+    private val btnWasHeld = BooleanArray(32)
+
+    private fun hybridButtonBitmap(name: String): Bitmap? {
+        val resId = HYBRID_BUTTON_RES[name.lowercase()] ?: return null
+        if (hybridIcons.containsKey(resId)) return hybridIcons[resId]
+        val bmp = runCatching { BitmapFactory.decodeResource(resources, resId) }.getOrNull()
+        hybridIcons[resId] = bmp
+        return bmp
+    }
 
     private fun customIconFile(name: String): File {
         val safe = name.replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -185,14 +236,58 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     var cameraSensitivity: Int
         get() = (padPrefs.str(KEY_CAMERA_SENS).toIntOrNull() ?: 100).coerceIn(50, 300)
         set(v) { padPrefs.put(KEY_CAMERA_SENS, v.coerceIn(50, 300).toString()) }
-
-    private val cameraStopRunnable = Runnable {
-        if (router.isStickActive(true) && (out.rx != 0 || out.ry != 0)) {
-            out.rx = 0; out.ry = 0
-            router.clearRightCamera()
-            runCatching { Native.padInput(out.buttons, out.lx, out.ly, 0, 0, out.ids, out.xs, out.ys) }
+    var stickBorderColor: Int
+        get() = prefs.prefs.getInt(PrefsStore.PAD_STICK_COLOR, PrefsStore.DEFAULT_STICK_COLOR)
+        set(v) {
+            val c = v or (0xFF shl 24)
+            if (prefs.prefs.getInt(PrefsStore.PAD_STICK_COLOR, PrefsStore.DEFAULT_STICK_COLOR) == c) return
+            prefs.prefs.edit().putInt(PrefsStore.PAD_STICK_COLOR, c).apply()
+            stickSweepColor = 0
+            stickSweepShader = null
             invalidate()
         }
+
+    private var cameraLoopRunning = false
+    private var lastCameraFrameNs = 0L
+
+    private val cameraFrameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!cameraLoopRunning) return
+            val dtSec = if (lastCameraFrameNs > 0L) {
+                ((frameTimeNanos - lastCameraFrameNs) / 1_000_000_000f).coerceIn(0.004f, 0.033f)
+            } else {
+                0.016f
+            }
+            lastCameraFrameNs = frameTimeNanos
+            val (rx, ry) = router.drainRightCamera(dtSec, SystemClock.uptimeMillis())
+            val changed = rx != out.rx || ry != out.ry
+            out.rx = rx
+            out.ry = ry
+            runCatching {
+                Native.padInput(out.buttons, out.lx, out.ly, out.rx, out.ry, out.ids, out.xs, out.ys)
+            }
+            if (changed || router.isStickActive(true)) invalidate()
+            if (router.isStickActive(true) || router.hasPendingRightCamera()) {
+                Choreographer.getInstance().postFrameCallback(this)
+            } else {
+                cameraLoopRunning = false
+                lastCameraFrameNs = 0L
+            }
+        }
+    }
+
+    private fun startCameraLoop() {
+        if (cameraLoopRunning) return
+        cameraLoopRunning = true
+        lastCameraFrameNs = 0L
+        Choreographer.getInstance().postFrameCallback(cameraFrameCallback)
+    }
+
+    private fun stopCameraLoop() {
+        if (!cameraLoopRunning && lastCameraFrameNs == 0L) return
+        cameraLoopRunning = false
+        lastCameraFrameNs = 0L
+        Choreographer.getInstance().removeFrameCallback(cameraFrameCallback)
     }
 
     /**
@@ -272,8 +367,10 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         val a = answering()
         if (answeringLast != null && a != answeringLast) {
             answeringLast = a
+            stopCameraLoop()
             router.release()
             lastButtons = 0L
+            out.rx = 0; out.ry = 0
             runCatching { Native.padInput(0, 0, 0, 0, 0, out.ids, out.xs, out.ys) }
         }
         answeringLast = a
@@ -296,11 +393,18 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         loadTheme()
     }
 
+    override fun onDetachedFromWindow() {
+        stopCameraLoop()
+        super.onDetachedFromWindow()
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {
+            stopCameraLoop()
             router.release()
             lastButtons = 0L
+            out.rx = 0; out.ry = 0
             runCatching { Native.padInput(0, 0, 0, 0, 0, out.ids, out.xs, out.ys) }
             invalidate()
         }
@@ -374,12 +478,20 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         runCatching {
             Native.padInput(out.buttons, out.lx, out.ly, out.rx, out.ry, out.ids, out.xs, out.ys)
         }
-        removeCallbacks(cameraStopRunnable)
-        if (router.isStickActive(true) && (out.rx != 0 || out.ry != 0)) {
-            postDelayed(cameraStopRunnable, 36L)
+        if (router.isStickActive(true) || router.hasPendingRightCamera()) {
+            startCameraLoop()
+        } else {
+            stopCameraLoop()
         }
         // 按下的那一下震：新的键被按住就震一下（旧宿主也是这样：dm_haptics_android_tap）
         if ((out.buttons and lastButtons.inv()) != 0L) tapVibration()
+        for (idx in router.pressedControls()) {
+            if (idx in btnGlow.indices) {
+                btnGlow[idx] = 1f
+                btnWasHeld[idx] = true
+                btnGlowStartMs[idx] = 0L
+            }
+        }
         lastButtons = out.buttons
         invalidate()
         return true
@@ -660,16 +772,43 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             // 装饰：在别的下面（宿主 ov_theme_draw 也是先画装饰）
             for ((i, c) in ctrls.withIndex()) {
                 if (c.hidden && !editing) continue   // 藏起来的：对局里不画，编辑器里画成幽灵
+                if (c.kind == "button" && (customIcon(c.name) != null || hybridButtonBitmap(c.name) != null)) continue
                 val set = spriteOf.getOrNull(i) ?: continue
                 spPaint.alpha = alphaOf(c, a)
                 for (s in set.decor) drawSp(canvas, atlasB, s, c, kBase * c.s, 0f, 0f)
             }
             // 控件：一个一个来（布局的顺序）
+            var animNeeded = false
+            val nowMs = SystemClock.uptimeMillis()
             for ((i, c) in ctrls.withIndex()) {
                 if (c.hidden && !editing) continue
                 if (c.isStick && !editing && router.isStickActive(c.name == "stick_r")) {
                     drawDynamicStick(canvas, ctrls, H, a, c.name == "stick_r")
                     continue
+                }
+                if (c.kind == "button") {
+                    val custom = customIcon(c.name)
+                    val hybrid = if (custom == null) hybridButtonBitmap(c.name) else null
+                    val bmp = custom ?: hybrid
+                    if (bmp != null) {
+                        val f = if (c.hidden) GHOST_ALPHA else 1f
+                        val halfBox = min(c.hw, c.hh) * H
+                        val cx = c.cx * H
+                        val cy = c.cy * H
+                        spPaint.alpha = alphaOf(c, a)
+                        srcRect.set(0, 0, bmp.width, bmp.height)
+                        dstRect.set(cx - halfBox, cy - halfBox, cx + halfBox, cy + halfBox)
+                        canvas.drawBitmap(bmp, srcRect, dstRect, spPaint)
+                        if (!editing) {
+                            val glow = updateButtonGlow(i, pressed.contains(i), nowMs)
+                            if (glow > 0f) {
+                                animNeeded = true
+                                val ringR = if (hybrid != null) halfBox * HYBRID_RING_RATIO else halfBox
+                                drawPressedRingGlow(canvas, cx, cy, ringR, glow, a * f)
+                            }
+                        }
+                        continue
+                    }
                 }
                 val set = spriteOf.getOrNull(i) ?: continue
                 val kc = kBase * c.s
@@ -688,6 +827,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                     if (s != null) drawSp(canvas, atlasB, s, c, kc, 0f, 0f)
                 }
             }
+            if (animNeeded) postInvalidateOnAnimation()
             return
         }
 
@@ -700,9 +840,24 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             if (c.isStick && !editing) {
                 val isRight = c.name == "stick_r"
                 if (isRight) drewRightStick = true else drewLeftStick = true
-                val active = router.isStickActive(isRight)
-                val cx = if (active) router.stickAnchorX(isRight) else c.cx * H
-                val cy = if (active) router.stickAnchorY(isRight) else c.cy * H
+                if (!isRight) {
+                    val active = router.isStickActive(false)
+                    val expand = updateLeftExpand(active)
+                    if (active) {
+                        leftLastAnchorX = router.stickAnchorX(false)
+                        leftLastAnchorY = router.stickAnchorY(false)
+                    }
+                    val idleX = c.cx * H
+                    val idleY = c.cy * H
+                    val cx = if (active) leftLastAnchorX else if (expand > 0.001f && leftLastAnchorX > 0f) idleX + (leftLastAnchorX - idleX) * expand else idleX
+                    val cy = if (active) leftLastAnchorY else if (expand > 0.001f && leftLastAnchorY > 0f) idleY + (leftLastAnchorY - idleY) * expand else idleY
+                    val vis = a * f * (0.65f + 0.35f * expand)
+                    drawAcMirageLeftStick(canvas, cx, cy, c.hw * H, vis, expand, router.knobs[0], router.knobs[1], customIcon(c.name))
+                    continue
+                }
+                val active = router.isStickActive(true)
+                val cx = if (active) router.stickAnchorX(true) else c.cx * H
+                val cy = if (active) router.stickAnchorY(true) else c.cy * H
                 val rr = c.hw * H
                 val vis = if (active) a * f else a * f * 0.45f
                 fill.color = Color.argb(((if (active) 28 else 10) * vis).toInt().coerceIn(0, 255), 255, 255, 255)
@@ -710,9 +865,8 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                 line.color = Color.argb(((if (active) 190 else 120) * vis).toInt().coerceIn(0, 255), 255, 255, 255)
                 line.strokeWidth = max(2f, H * 0.0025f)
                 canvas.drawCircle(cx, cy, rr, line)
-                val ki = if (isRight) 2 else 0
-                val tx = cx + router.knobs[ki] * rr
-                val ty = cy + router.knobs[ki + 1] * rr
+                val tx = cx + router.knobs[2] * rr
+                val ty = cy + router.knobs[3] * rr
                 val tr = if (active) rr * 0.42f else rr * 0.24f
                 val icon = customIcon(c.name)
                 if (icon != null) {
@@ -728,20 +882,33 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             }
             val cx = c.cx * H; val cy = c.cy * H; val rr = c.hw * H
             val held = pressed.contains(i)
-            fill.color = Color.argb(((if (held) 75 else 20) * a * f).toInt().coerceIn(0, 255), 255, 255, 255)
-            canvas.drawCircle(cx, cy, rr, fill)
-            line.color = Color.argb(((if (held) 225 else 145) * a * f).toInt().coerceIn(0, 255), 255, 255, 255)
-            line.strokeWidth = max(2f, H * 0.0025f)
-            canvas.drawCircle(cx, cy, rr, line)
-            val icon = customIcon(c.name)
+            val custom = customIcon(c.name)
+            val hybrid = if (custom == null && c.kind == "button") hybridButtonBitmap(c.name) else null
+            val icon = custom ?: hybrid
             if (icon != null) {
+                val halfBox = min(c.hw, c.hh) * H
                 spPaint.alpha = alphaOf(c, a)
                 srcRect.set(0, 0, icon.width, icon.height)
-                dstRect.set(cx - rr, cy - rr, cx + rr, cy + rr)
+                dstRect.set(cx - halfBox, cy - halfBox, cx + halfBox, cy + halfBox)
                 canvas.drawBitmap(icon, srcRect, dstRect, spPaint)
-            } else if (!c.hidden) {
-                text.color = Color.argb(((if (held) 245 else 200) * a).toInt().coerceIn(0, 255), 255, 255, 255)
-                canvas.drawText(label(c.name), cx, cy + text.textSize / 3, text)
+                if (!editing) {
+                    val glow = updateButtonGlow(i, held, SystemClock.uptimeMillis())
+                    if (glow > 0f) {
+                        postInvalidateOnAnimation()
+                        val ringR = if (hybrid != null) halfBox * HYBRID_RING_RATIO else halfBox
+                        drawPressedRingGlow(canvas, cx, cy, ringR, glow, a * f)
+                    }
+                }
+            } else {
+                fill.color = Color.argb(((if (held) 75 else 20) * a * f).toInt().coerceIn(0, 255), 255, 255, 255)
+                canvas.drawCircle(cx, cy, rr, fill)
+                line.color = Color.argb(((if (held) 225 else 145) * a * f).toInt().coerceIn(0, 255), 255, 255, 255)
+                line.strokeWidth = max(2f, H * 0.0025f)
+                canvas.drawCircle(cx, cy, rr, line)
+                if (!c.hidden) {
+                    text.color = Color.argb(((if (held) 245 else 200) * a).toInt().coerceIn(0, 255), 255, 255, 255)
+                    canvas.drawText(label(c.name), cx, cy + text.textSize / 3, text)
+                }
             }
         }
         if (!editing) {
@@ -754,11 +921,194 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
         }
     }
 
+    private fun updateButtonGlow(idx: Int, held: Boolean, nowMs: Long): Float {
+        if (idx !in btnGlow.indices) return if (held) 1f else 0f
+        if (held) {
+            btnWasHeld[idx] = true
+            btnGlow[idx] = 1f
+            btnGlowStartMs[idx] = 0L
+            return 1f
+        }
+        if (btnWasHeld[idx]) {
+            btnWasHeld[idx] = false
+            btnGlowFrom[idx] = btnGlow[idx]
+            btnGlowStartMs[idx] = nowMs
+        }
+        val g = btnGlow[idx]
+        if (g > 0f) {
+            val u = ((nowMs - btnGlowStartMs[idx]) / BTN_GLOW_FADE_MS).coerceIn(0f, 1f)
+            val eased = (1f - u) * (1f - u)
+            btnGlow[idx] = if (u >= 1f) 0f else btnGlowFrom[idx] * eased
+        }
+        return btnGlow[idx]
+    }
+
+    private fun drawPressedRingGlow(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        ringR: Float,
+        glow: Float,
+        vis: Float,
+    ) {
+        val coreW = max(2.5f, ringR * 0.08f)
+        val gAlpha = glow * vis
+        line.color = Color.argb((38 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+        line.strokeWidth = coreW * 3.4f
+        canvas.drawCircle(cx, cy, ringR, line)
+
+        line.color = Color.argb((74 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+        line.strokeWidth = coreW * 2.1f
+        canvas.drawCircle(cx, cy, ringR, line)
+
+        line.color = Color.argb((125 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+        line.strokeWidth = coreW * 1.45f
+        canvas.drawCircle(cx, cy, ringR, line)
+
+        line.color = Color.argb((250 * gAlpha).toInt().coerceIn(0, 255), 255, 255, 255)
+        line.strokeWidth = coreW
+        canvas.drawCircle(cx, cy, ringR, line)
+    }
+
+    private fun updateLeftExpand(active: Boolean): Float {
+        val nowMs = SystemClock.uptimeMillis()
+        if (active != wasLeftActive) {
+            wasLeftActive = active
+            leftAnimFrom = leftExpand
+            leftAnimTo = if (active) 1f else 0f
+            leftAnimStartMs = nowMs
+        }
+        if (leftExpand != leftAnimTo) {
+            val dur = if (leftAnimTo > leftAnimFrom) 120f else 160f
+            val u = ((nowMs - leftAnimStartMs) / dur).coerceIn(0f, 1f)
+            val eased = if (leftAnimTo > leftAnimFrom) {
+                val inv = 1f - u
+                1f - inv * inv * inv
+            } else {
+                u * u
+            }
+            leftExpand = leftAnimFrom + (leftAnimTo - leftAnimFrom) * eased
+            if (u < 1f) postInvalidateOnAnimation()
+        }
+        return leftExpand
+    }
+
+    private fun drawAcMirageLeftStick(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        fullR: Float,
+        vis: Float,
+        expand: Float,
+        kx: Float,
+        ky: Float,
+        icon: Bitmap?,
+    ) {
+        val accent = stickBorderColor
+        val ar = Color.red(accent)
+        val ag = Color.green(accent)
+        val ab = Color.blue(accent)
+        val r = fullR * (0.35f + 0.65f * expand)
+        val baseStroke = max(2f, fullR * 0.032f)
+
+        fill.color = Color.argb(((56 + 44 * expand) * vis).toInt().coerceIn(0, 255), 10, 12, 16)
+        canvas.drawCircle(cx, cy, r, fill)
+
+        val borderAlpha = ((105 + 125 * expand) * vis).toInt().coerceIn(0, 255)
+        line.color = Color.argb(borderAlpha, ar, ag, ab)
+        line.strokeWidth = baseStroke * (0.8f + 0.25f * expand)
+        canvas.drawCircle(cx, cy, r, line)
+
+        if (expand < 0.05f) {
+            fill.color = Color.argb((125 * vis).toInt().coerceIn(0, 255), ar, ag, ab)
+            canvas.drawCircle(cx, cy, max(3f, fullR * 0.075f), fill)
+            return
+        }
+
+        val mag = hypot(kx, ky)
+        if (mag > PadRouter.STICK_DEAD) {
+            val normMag = ((mag - PadRouter.STICK_DEAD) / (1f - PadRouter.STICK_DEAD)).coerceIn(0f, 1f)
+            val angleDeg = Math.toDegrees(atan2(ky, kx).toDouble()).toFloat()
+            if (stickSweepShader == null || stickSweepColor != accent) {
+                stickSweepColor = accent
+                val bright = Color.argb(255, ar, ag, ab)
+                val mid = Color.argb(115, ar, ag, ab)
+                val faint = Color.argb(0, ar, ag, ab)
+                stickSweepShader = SweepGradient(
+                    0f, 0f,
+                    intArrayOf(bright, mid, faint, faint, mid, bright),
+                    floatArrayOf(0f, 0.16f, 0.36f, 0.64f, 0.84f, 1f),
+                )
+            }
+            stickGlowPaint.shader = stickSweepShader
+
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate(angleDeg)
+
+            val glowScale = vis * normMag * expand
+            stickGlowPaint.strokeWidth = baseStroke * 6.5f
+            stickGlowPaint.alpha = (38 * glowScale).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, r, stickGlowPaint)
+
+            stickGlowPaint.strokeWidth = baseStroke * 3.6f
+            stickGlowPaint.alpha = (72 * glowScale).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, r, stickGlowPaint)
+
+            stickGlowPaint.strokeWidth = baseStroke * 1.9f
+            stickGlowPaint.alpha = (145 * glowScale).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, r, stickGlowPaint)
+
+            stickGlowPaint.strokeWidth = baseStroke * 1.15f
+            stickGlowPaint.alpha = (235 * glowScale).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, r, stickGlowPaint)
+
+            val arrowLen = fullR * (0.20f + 0.08f * normMag)
+            val wingY = r * 0.24f
+            val wingBackX = r * 0.965f
+            val notchX = r + arrowLen * 0.18f
+            val tipX = r + arrowLen
+            stickPath.reset()
+            stickPath.moveTo(tipX, 0f)
+            stickPath.quadTo(r + arrowLen * 0.35f, -wingY * 0.45f, wingBackX, -wingY)
+            stickPath.quadTo(notchX, 0f, wingBackX, wingY)
+            stickPath.quadTo(r + arrowLen * 0.35f, wingY * 0.45f, tipX, 0f)
+            stickPath.close()
+            fill.color = Color.argb((225 * glowScale).toInt().coerceIn(0, 255), ar, ag, ab)
+            canvas.drawPath(stickPath, fill)
+
+            fill.color = Color.argb((210 * glowScale).toInt().coerceIn(0, 255), 255, 255, 255)
+            canvas.drawCircle(tipX - arrowLen * 0.16f, 0f, max(1.8f, baseStroke * 0.55f), fill)
+
+            canvas.restore()
+        }
+
+        val tx = cx + kx * r * 0.72f
+        val ty = cy + ky * r * 0.72f
+        val tr = r * 0.22f
+        if (icon != null) {
+            spPaint.alpha = (255 * vis * expand).toInt().coerceIn(0, 255)
+            srcRect.set(0, 0, icon.width, icon.height)
+            dstRect.set(tx - tr, ty - tr, tx + tr, ty + tr)
+            canvas.drawBitmap(icon, srcRect, dstRect, spPaint)
+        } else {
+            fill.color = Color.argb((140 * vis * expand).toInt().coerceIn(0, 255), 255, 255, 255)
+            canvas.drawCircle(tx, ty, tr, fill)
+        }
+    }
+
     private fun drawDynamicStick(canvas: Canvas, ctrls: List<PadControl>, H: Float, a: Float, isRight: Boolean) {
         val cx = router.stickAnchorX(isRight)
         val cy = router.stickAnchorY(isRight)
         val rr = router.stickRadius(isRight, ctrls, H)
-        val ki = if (isRight) 2 else 0
+        if (!isRight) {
+            val expand = updateLeftExpand(true)
+            leftLastAnchorX = cx
+            leftLastAnchorY = cy
+            drawAcMirageLeftStick(canvas, cx, cy, rr, a, expand, router.knobs[0], router.knobs[1], customIcon("stick_l"))
+            return
+        }
+        val ki = 2
         fill.color = Color.argb((28 * a).toInt().coerceIn(0, 255), 255, 255, 255)
         canvas.drawCircle(cx, cy, rr, fill)
         line.color = Color.argb((190 * a).toInt().coerceIn(0, 255), 255, 255, 255)

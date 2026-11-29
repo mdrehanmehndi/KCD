@@ -3,8 +3,11 @@ package com.nx.android.game.input
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -179,12 +182,67 @@ class PadRouter {
     private var prevRightX = 0f
     private var prevRightY = 0f
     private var prevRightMs = 0L
-    private var rightVelX = 0f
-    private var rightVelY = 0f
+    private var lastRightMoveMs = 0L
+    private var pendingX = 0f
+    private var pendingY = 0f
+    private var flickCarryActive = false
+    private var lastRx = 0
+    private var lastRy = 0
+
+    fun hasPendingRightCamera(): Boolean = abs(pendingX) > 1e-4f || abs(pendingY) > 1e-4f
 
     fun clearRightCamera() {
-        rightVelX = 0f; rightVelY = 0f
+        pendingX = 0f; pendingY = 0f
+        flickCarryActive = false
+        lastRx = 0; lastRy = 0
         knobs[2] = 0f; knobs[3] = 0f
+    }
+
+    fun drainRightCamera(dtSec: Float, nowMs: Long): Pair<Int, Int> {
+        if (rightStickPointerId >= 0 && lastRightMoveMs > 0L && nowMs > lastRightMoveMs &&
+            (nowMs - lastRightMoveMs) > HOLD_BRAKE_MS) {
+            pendingX = 0f; pendingY = 0f
+            flickCarryActive = false
+        } else if (flickCarryActive && rightStickPointerId < 0) {
+            val decay = exp(-dtSec / FLICK_DECAY_TAU_SEC)
+            pendingX *= decay
+            pendingY *= decay
+        }
+        val maxStep = MAX_DRAIN_PER_SEC * dtSec
+        val pMag = hypot(pendingX, pendingY)
+        val nx: Float
+        val ny: Float
+        if (pMag > 1e-4f && maxStep > 0f) {
+            val drainMag = min(pMag, maxStep)
+            val scale = drainMag / pMag
+            val drainX = pendingX * scale
+            val drainY = pendingY * scale
+            pendingX -= drainX
+            pendingY -= drainY
+            nx = (drainX / maxStep).coerceIn(-1f, 1f)
+            ny = (drainY / maxStep).coerceIn(-1f, 1f)
+        } else {
+            pendingX = 0f; pendingY = 0f
+            flickCarryActive = false
+            nx = 0f; ny = 0f
+        }
+        val mag = hypot(nx, ny)
+        val ux: Float
+        val uy: Float
+        if (mag > 0.001f) {
+            val dz = KCD_STICK_DEADZONE
+            val curved = mag.coerceIn(0f, 1f).pow(0.75f)
+            val outMag = (dz + (1f - dz) * curved).coerceIn(0f, 1f)
+            ux = (nx / mag) * outMag
+            uy = (ny / mag) * outMag
+        } else {
+            ux = 0f
+            uy = 0f
+        }
+        knobs[2] = ux; knobs[3] = uy
+        lastRx = (ux * STICK_MAX).toInt()
+        lastRy = (-uy * STICK_MAX).toInt()
+        return Pair(lastRx, lastRy)
     }
 
     fun isStickActive(right: Boolean): Boolean =
@@ -281,8 +339,8 @@ class PadRouter {
                     stickOx[id] = x; stickOy[id] = y
                 } else if (rightStickPointerId < 0) {
                     rightStickPointerId = id; rightAnchorX = x; rightAnchorY = y
-                    prevRightX = x; prevRightY = y; prevRightMs = nowMs
-                    rightVelX = 0f; rightVelY = 0f
+                    prevRightX = x; prevRightY = y; prevRightMs = nowMs; lastRightMoveMs = nowMs
+                    pendingX = 0f; pendingY = 0f; flickCarryActive = false
                     held[id] = STICK_R_SENTINEL
                     stickOx[id] = x; stickOy[id] = y
                 } else {
@@ -297,7 +355,21 @@ class PadRouter {
             stickOx.remove(id); stickOy.remove(id)
             if (c >= 0) pressed.remove(c)
             if (id == leftStickPointerId) leftStickPointerId = -1
-            if (id == rightStickPointerId) { rightStickPointerId = -1; rightVelX = 0f; rightVelY = 0f }
+            if (id == rightStickPointerId) {
+                rightStickPointerId = -1
+                val pMag = hypot(pendingX, pendingY)
+                val recentlyMoved = lastRightMoveMs > 0L && nowMs >= lastRightMoveMs &&
+                    (nowMs - lastRightMoveMs) <= HOLD_BRAKE_MS
+                if (recentlyMoved && pMag >= FLICK_MIN_PENDING) {
+                    if (pMag > FLICK_RELEASE_CAP) {
+                        val s = FLICK_RELEASE_CAP / pMag
+                        pendingX *= s; pendingY *= s
+                    }
+                    flickCarryActive = true
+                } else {
+                    clearRightCamera()
+                }
+            }
             if (id == menuPointer) {
                 if (c >= 0 && c < ctrls.size && ctrls[c].isMenu && !menuDragged) menuTapped = true   // 点按：开抽屉
                 menuPointer = -1
@@ -328,23 +400,27 @@ class PadRouter {
             if (isDynStick || ctrls[c].isStick) {
                 val right = if (c == STICK_R_SENTINEL || (c >= 0 && ctrls[c].name == "stick_r")) 1 else 0
                 if (c == STICK_R_SENTINEL) {
-                    // Free Fire-style 1:1 touch-drag camera: dt-normalized swipe velocity, independent of touch Hz
+                    // Mouse-like joystick delta accumulator: pixel delta -> turn budget, drained per frame
                     val dx = x - prevRightX
                     val dy = y - prevRightY
-                    val dtMs = if (nowMs > prevRightMs && prevRightMs > 0L) (nowMs - prevRightMs).coerceIn(4L, 50L) else 16L
                     prevRightX = x; prevRightY = y; prevRightMs = nowMs
-                    val dtSec = dtMs / 1000f
-                    val fullVel = max(H * 0.45f, 120f)   // 0.45 * screenHeight / sec = full turn at 100% sensitivity
+                    if (hypot(dx, dy) > 0.25f) {
+                        lastRightMoveMs = nowMs
+                    }
+                    val refW = max(W, max(H, 320f))
                     val sens = cameraSensitivity.coerceIn(0.5f, 3.0f)
-                    val instX = (dx / dtSec) / fullVel * sens
-                    val instY = (dy / dtSec) / fullVel * sens
-                    // Light EMA keeps 120/240Hz micro-deltas smooth across 30fps game polls without lag
-                    rightVelX = rightVelX * 0.45f + instX * 0.55f
-                    rightVelY = rightVelY * 0.45f + instY * 0.55f
-                    val ux = rightVelX.coerceIn(-1f, 1f)
-                    val uy = rightVelY.coerceIn(-1f, 1f)
-                    knob[2] = ux; knob[3] = uy
-                    rx = (ux * STICK_MAX).toInt(); ry = (-uy * STICK_MAX).toInt()
+                    val gainX = (TURN_360_BUDGET / (0.55f * refW)) * sens
+                    val gainY = gainX * 0.70f
+                    pendingX += dx * gainX
+                    pendingY += dy * gainY
+                    val pMag = hypot(pendingX, pendingY)
+                    if (pMag > MAX_PENDING) {
+                        val clampScale = MAX_PENDING / pMag
+                        pendingX *= clampScale
+                        pendingY *= clampScale
+                    }
+                    rx = lastRx; ry = lastRy
+                    knob[2] = knobs[2]; knob[3] = knobs[3]
                     continue
                 }
                 val ox = stickOx[id] ?: if (c >= 0) ctrls[c].cx * H else x
@@ -425,7 +501,8 @@ class PadRouter {
         leftStickPointerId = -1; rightStickPointerId = -1
         menuPointer = -1; menuDragged = false
         dpadDir = 0L
-        knobs[0] = 0f; knobs[1] = 0f; knobs[2] = 0f; knobs[3] = 0f
+        knobs[0] = 0f; knobs[1] = 0f
+        clearRightCamera()
     }
 
     companion object {
@@ -433,6 +510,14 @@ class PadRouter {
         const val STICK_DEAD = 0.02f    // 摇杆落点周围的死区（占摇杆半径的比例）
         const val DRAG_SLOP = 0.02f      // 手指按在菜单按钮上又走了这么远（窗口高度的比例），就是拖动而不是点按
         const val DEFAULT_STICK_RADIUS = 0.12f
+        const val TURN_360_BUDGET = 0.85f
+        const val MAX_DRAIN_PER_SEC = 1.0f
+        const val MAX_PENDING = 0.22f * MAX_DRAIN_PER_SEC
+        const val FLICK_RELEASE_CAP = 0.14f * MAX_DRAIN_PER_SEC
+        const val FLICK_MIN_PENDING = 0.008f
+        const val FLICK_DECAY_TAU_SEC = 0.075f
+        const val HOLD_BRAKE_MS = 40L
+        const val KCD_STICK_DEADZONE = 0.16f
         private const val STICK_L_SENTINEL = -2
         private const val STICK_R_SENTINEL = -3
         const val ACTION_DOWN = 0

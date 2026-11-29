@@ -1077,6 +1077,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 onPadOpacity = { padView.opacity = it },
                 cameraSensitivity = { padView.cameraSensitivity },
                 onCameraSensitivity = { padView.cameraSensitivity = it },
+                stickBorderColor = { padView.stickBorderColor },
+                onStickBorderColor = { padView.stickBorderColor = it },
                 padStyle = { padView.style },
                 onPadStyle = { padView.style = it },
                 hudStats = { hudStats },

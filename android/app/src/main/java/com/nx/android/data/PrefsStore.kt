@@ -75,6 +75,8 @@ class PrefsStore @Inject constructor(@ApplicationContext ctx: Context) {
         const val DEV_GLITCH_PILL = "dev.glitchPill"
         const val DEV_AUTO_FLICKER = "dev.autoFlicker"
         const val DEV_AUTO_REPLAY = "dev.autoReplay"
+        const val PAD_STICK_COLOR = "pad.stick.color"
+        const val DEFAULT_STICK_COLOR = 0xFFF2D16B.toInt()
     }
 
     val prefs: SharedPreferences = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)

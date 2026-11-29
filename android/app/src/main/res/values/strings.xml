@@ -284,6 +284,10 @@
     <string name="drawer_virtual_pad">On-screen gamepad</string>
     <string name="drawer_pad_opacity">Gamepad opacity</string>
     <string name="drawer_camera_sensitivity">Camera sensitivity</string>
+    <string name="drawer_stick_color">Joystick border color</string>
+    <string name="drawer_stick_hue">Hue</string>
+    <string name="drawer_stick_sat">Saturation</string>
+    <string name="drawer_stick_val">Brightness</string>
     <string name="drawer_pad_style">Gamepad style</string>
     <string name="drawer_pad_style_pack">Bundled</string>
     <string name="drawer_pad_style_default">Default</string>
