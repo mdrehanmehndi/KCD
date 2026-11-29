@@ -109,7 +109,7 @@ internal object PackEnvStore {
      * while preserving dynamic path rows (DM_ROMFS, DM_SHARED_FONT, DM_SHARED_FONT_EXT, DM_VK_DRIVER)
      * and removing deprecated flags (DM_PIN_REPLAY, DM_RENDER_SCALE).
      */
-    fun ensureKcdDefaults(pack: File, titleId: String?) {
+    fun ensureKcdDefaults(pack: File, titleId: String?, fpsPin: Int? = null) {
         if (titleId == null || titleId.uppercase() !in KCD_TITLE_IDS) return
         val env = File(pack, "env.txt")
         if (!env.isFile) return
@@ -143,11 +143,122 @@ internal object PackEnvStore {
                 changed = true
             }
         }
+        if (changed) {
+            writeEnvLines(pack, out)
+        }
+        if (fpsPin != null) {
+            updateFpsConfig(pack, fpsPin)
+        }
+    }
+
+    /**
+     * Dynamically updates `DM_FPS_TARGET`, `DM_ADAPTIVE_FPS`, `DM_FPS_CEILING` in `env.txt`
+     * and `sys_MaxFPS` in `user.cfg` (both `pack/RomFS/user.cfg` and `DM_ROMFS/user.cfg` if present)
+     * so selecting 60 FPS or Unlocked/0 in the UI unlocks the frame rate while 30 keeps the safe cap.
+     */
+    fun updateFpsConfig(pack: File, fps: Int) {
+        val target = when (fps) {
+            0 -> "0"
+            60, 40 -> "60"
+            else -> "30"
+        }
+        val adaptive = if (fps == 30) "0" else "1"
+        val ceiling = if (fps == 30) "30" else "0"
+        val maxFps = when (fps) {
+            0 -> 0
+            60 -> 60
+            40 -> 40
+            else -> 30
+        }
+
+        val envFile = File(pack, "env.txt")
+        var dmRomfs: String? = null
+        if (envFile.isFile) {
+            val existing = lines(pack)
+            val updates = linkedMapOf(
+                "DM_FPS_TARGET" to target,
+                "DM_ADAPTIVE_FPS" to adaptive,
+                "DM_FPS_CEILING" to ceiling,
+            )
+            val seen = HashSet<String>()
+            val out = ArrayList<String>(existing.size + updates.size)
+            var changed = false
+            for (l in existing) {
+                val (k, v) = splitRow(l)
+                if (k == "DM_ROMFS" && v.isNotBlank()) dmRomfs = v.trim()
+                val want = updates[k]
+                if (want != null) {
+                    seen.add(k)
+                    if (v != want) {
+                        out.add("$k=$want")
+                        changed = true
+                    } else {
+                        out.add(l)
+                    }
+                } else {
+                    out.add(l)
+                }
+            }
+            for ((k, v) in updates) {
+                if (k !in seen) {
+                    out.add("$k=$v")
+                    changed = true
+                }
+            }
+            if (changed) writeEnvLines(pack, out)
+        }
+
+        val cfgTargets = LinkedHashSet<File>()
+        val packCfg = File(pack, "RomFS/user.cfg")
+        if (packCfg.isFile) cfgTargets.add(packCfg)
+        if (!dmRomfs.isNullOrBlank()) {
+            val extCfg = File(dmRomfs, "user.cfg")
+            if (extCfg.isFile) cfgTargets.add(extCfg)
+        }
+        for (cfg in cfgTargets) {
+            updateUserCfgMaxFps(cfg, maxFps)
+        }
+    }
+
+    private fun updateUserCfgMaxFps(cfg: File, maxFps: Int) {
+        val raw = try { cfg.readText(Charsets.UTF_8) } catch (_: Exception) { return }
+        val lines = raw.split('\n').map { it.trimEnd('\r') }.toMutableList()
+        while (lines.isNotEmpty() && lines.last().isEmpty()) lines.removeAt(lines.lastIndex)
+        val wantLine = "sys_MaxFPS = $maxFps"
+        var found = false
+        var changed = false
+        for (i in lines.indices) {
+            val t = lines[i].trim()
+            if (t.startsWith(";")) continue
+            if (t.matches(Regex("^sys_MaxFPS\\s*=.*", RegexOption.IGNORE_CASE))) {
+                found = true
+                if (t != wantLine) {
+                    lines[i] = wantLine
+                    changed = true
+                }
+            }
+        }
+        if (!found) {
+            lines.add(wantLine)
+            changed = true
+        }
         if (!changed) return
+        val tmp = File(cfg.parentFile, "${cfg.name}.new")
+        val body = lines.joinToString("\n") + "\n"
+        tmp.writeText(body, Charsets.UTF_8)
+        if (!tmp.renameTo(cfg)) {
+            cfg.writeText(body, Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    private fun writeEnvLines(pack: File, out: List<String>) {
+        val env = File(pack, "env.txt")
         val tmp = File(pack, "env.txt.new")
-        tmp.writeText((out + "").joinToString("\n"), Charsets.UTF_8)
+        val body = (out + "").joinToString("\n")
+        tmp.writeText(body, Charsets.UTF_8)
         if (!tmp.renameTo(env)) {
-            env.writeText((out + "").joinToString("\n"), Charsets.UTF_8)
+            env.writeText(body, Charsets.UTF_8)
             tmp.delete()
         }
     }

@@ -325,6 +325,11 @@ static uint64_t period_adapt(uint64_t period) {
     g_game_period = period;
     if (!period) return period;
     if (!adaptive_enabled()) {
+        int pin = fps_pin();
+        if (pin >= 0) {
+            g_step = pin;
+            return (uint64_t)STEPS[pin] > period ? (uint64_t)STEPS[pin] : period;
+        }
         g_step = fps_cap_step();   // the ceiling's present-thread wait is pacing, not work for ADPF load hints
         return g_step && (uint64_t)STEPS[g_step] > period ? (uint64_t)STEPS[g_step] : period;
     }

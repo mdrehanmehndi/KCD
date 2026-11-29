@@ -649,7 +649,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         GamepadScan.start(this)
         // the default driver: a game whose driver was never picked runs on the app's built-in one (the row goes
         // into the pack's env.txt, which the host reads). A driver the player picked is left alone.
-        PackEnvStore.ensureKcdDefaults(File(pack), titleId)
+        PackEnvStore.ensureKcdDefaults(File(pack), titleId, rateSettings?.load()?.fps)
         applyDefaultDriver(File(pack))
         // the performance HUD's own preferences: the two lines, the fields, the temperature's unit
         val prefs = PrefsStore(this)
@@ -971,6 +971,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
      */
     private fun saveRatePin(pin: RatePin) {
         rateSettings?.save(pin)
+        packPath?.let { PackEnvStore.updateFpsConfig(File(it), pin.fps) }
         runCatching { Native.perfPinSet(pin.fps) }
     }
 
