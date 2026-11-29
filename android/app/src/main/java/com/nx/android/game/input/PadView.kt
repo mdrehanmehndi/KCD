@@ -134,7 +134,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
 
     /** 藏起来的控件：也是每个游戏一份（键 pad.hidden.<title id>） */
     private val hiddenKey = PadHidden.key(titleId)
-    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v2" else "pad.defaults_v2.$titleId"
+    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v3" else "pad.defaults_v3.$titleId"
     private var hidden: MutableSet<String> = PadHidden.parse(padPrefs.str(hiddenKey)).toMutableSet()
 
     /** 当前风格：自带（主题贴图）或透明（简化的半透明形状）。它只改绘制，不动输入 */
@@ -461,14 +461,15 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                 val aspect = l.w / l.h
                 var changed = false
                 for ((i, c) in l.controls.withIndex()) {
-                    val targetScale = when (c.name) {
-                        "stick_l" -> 0.85f
-                        "stick_r" -> 0.5f
-                        else -> null
-                    }
-                    if (targetScale != null && kotlin.math.abs(c.s - 1f) < 0.02f) {
-                        Native.padLayoutSet(i, c.cx / aspect, c.cy, targetScale)
-                        changed = true
+                    when (c.name) {
+                        "stick_l" -> {
+                            Native.padLayoutSet(i, 0.105f, 0.758f, 0.85f)
+                            changed = true
+                        }
+                        "stick_r" -> {
+                            Native.padLayoutSet(i, c.cx / aspect, c.cy, 0.5f)
+                            changed = true
+                        }
                     }
                 }
                 if (changed) {
