@@ -127,7 +127,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
 
     /** 藏起来的控件：也是每个游戏一份（键 pad.hidden.<title id>） */
     private val hiddenKey = PadHidden.key(titleId)
-    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v3" else "pad.defaults_v3.$titleId"
+    private val defaultsV2Key = if (titleId.isNullOrEmpty()) "pad.defaults_v4" else "pad.defaults_v4.$titleId"
     private val dpadSplitKey = if (titleId.isNullOrEmpty()) "pad.dpad_split" else "pad.dpad_split.$titleId"
     private var nativeIndexOf = IntArray(0)
     private var hidden: MutableSet<String> = PadHidden.parse(padPrefs.str(hiddenKey)).toMutableSet()
@@ -455,12 +455,19 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
                         val ss = entry.optDouble("s", b.s.toDouble()).toFloat()
                         outControls.add(padResized(b, ss, l.scale, scx, scy))
                     } else {
+                        val (defCx, defCy) = when (b.name) {
+                            "dpad_left" -> 0.050f to 0.255f
+                            "dpad_right" -> 0.047f to 0.555f
+                            "dpad_up" -> 0.239f to 0.861f
+                            "dpad_down" -> 0.311f to 0.859f
+                            else -> (b.cx / aspect) to b.cy
+                        }
                         toSave.put(b.name, JSONObject().apply {
-                            put("cx", (b.cx / aspect).toDouble())
-                            put("cy", b.cy.toDouble())
+                            put("cx", defCx.toDouble())
+                            put("cy", defCy.toDouble())
                             put("s", b.s.toDouble())
                         })
-                        outControls.add(b)
+                        outControls.add(padResized(b, b.s, l.scale, defCx * aspect, defCy))
                     }
                     nativeIdxList.add(-1)
                 }
@@ -482,20 +489,32 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
             val o = JSONObject(Native.padLayout())
             var l = PadLayout.parse(o.toString())
             if (l.w <= 0f || l.h <= 0f) return   // 宿主还没拿到窗口：这份布局没有意义，等下一次
-            if (!padPrefs.contains(defaultsV2Key) && l.controls.isNotEmpty()) {
+            if (!padPrefs.bool(defaultsV2Key, false) && l.controls.isNotEmpty()) {
                 padPrefs.put(defaultsV2Key, true)
-                val aspect = l.w / l.h
+                padPrefs.put(dpadSplitKey, "")
                 var changed = false
                 for ((i, c) in l.controls.withIndex()) {
-                    when (c.name) {
-                        "stick_l" -> {
-                            Native.padLayoutSet(i, 0.105f, 0.758f, 0.85f)
-                            changed = true
-                        }
-                        "stick_r" -> {
-                            Native.padLayoutSet(i, c.cx / aspect, c.cy, 0.5f)
-                            changed = true
-                        }
+                    val spec = when (c.name.lowercase()) {
+                        "menu" -> Triple(0.494f, 0.086f, 1.0f)
+                        "plus" -> Triple(0.966f, 0.146f, 1.0f)
+                        "minus" -> Triple(0.125f, 0.253f, 1.0f)
+                        "l" -> Triple(0.167f, 0.366f, 1.0f)
+                        "r" -> Triple(0.787f, 0.346f, 1.0f)
+                        "rs", "r3" -> Triple(0.041f, 0.460f, 1.0f)
+                        "zl" -> Triple(0.739f, 0.522f, 1.0f)
+                        "b" -> Triple(0.839f, 0.518f, 1.2f)
+                        "x" -> Triple(0.933f, 0.494f, 1.4f)
+                        "y" -> Triple(0.930f, 0.618f, 1.4f)
+                        "zr" -> Triple(0.803f, 0.661f, 1.38f)
+                        "stick_l" -> Triple(0.105f, 0.758f, 0.85f)
+                        "a" -> Triple(0.932f, 0.753f, 1.4f)
+                        "ls", "l3" -> Triple(0.809f, 0.818f, 1.05f)
+                        "stick_r" -> Triple(0.674f, 0.845f, 0.5f)
+                        else -> null
+                    }
+                    if (spec != null) {
+                        Native.padLayoutSet(i, spec.first, spec.second, spec.third)
+                        changed = true
                     }
                 }
                 if (changed) {
@@ -724,6 +743,7 @@ class PadView(context: Context, private val prefs: PrefsStore, private val pack:
     fun resetControls() {
         pend.clear()
         controlsCache = null
+        padPrefs.put(defaultsV2Key, false)
         padPrefs.put(dpadSplitKey, "")
         if (hidden.isNotEmpty()) {   // 恢复默认也把藏起来的键放回来
             hidden.clear()
