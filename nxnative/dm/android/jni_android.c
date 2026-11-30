@@ -344,6 +344,22 @@ Java_com_nx_android_game_Native_perfPinGet(JNIEnv *E, jclass c) {
     return v == 60 || v == 40 || v == 30 ? v : 0;   // any other value lets the rate adapt again (fps_pin's rule)
 }
 
+JNIEXPORT void JNICALL
+Java_com_nx_android_game_Native_aspectModeSet(JNIEnv *E, jclass c, jint mode) {
+    (void)E; (void)c;
+    char v[8];
+    snprintf(v, sizeof v, "%d", (int)mode);
+    setenv("DM_ASPECT_MODE", v, 1);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_nx_android_game_Native_aspectModeGet(JNIEnv *E, jclass c) {
+    (void)E; (void)c;
+    const char *e = getenv("DM_ASPECT_MODE");
+    int v = e ? atoi(e) : 0;
+    return (v >= 0 && v <= 4) ? v : 0;
+}
+
 // The Android game mode (the system's GameManager: 2 = performance, 1 = standard, -1 = unsupported). The host's
 // pacing policy then lets the game keep its own period (perf_android.c's game mode policy, upstream's #294).
 // The app asks on every resume: the mode can change while the game sits in the background.

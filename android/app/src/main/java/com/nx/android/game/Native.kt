@@ -63,6 +63,8 @@ object Native {
      * 宿主那边是 perf_android.c 的 fps_pin，它每 30 帧重读一次环境变量，所以即时生效。
      */
     @JvmStatic external fun perfPinSet(fps: Int)
+    @JvmStatic external fun aspectModeSet(mode: Int)
+    @JvmStatic external fun aspectModeGet(): Int
 
     /** 宿主现在的档位（它读 DM_FPS_PIN；0 = 自由自适应） */
     @JvmStatic external fun perfPinGet(): Int

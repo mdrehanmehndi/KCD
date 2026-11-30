@@ -705,6 +705,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         // 玩家选的帧率档位：start 之后才下发——包的 env.txt 在宿主启动时读过，晚 setenv 的那份留下来，
         // 玩家的选择盖过档案自己的 DM_FPS_PIN。没选过就不下发，档案的默认继续说话。
         rateSettings?.load()?.let { pin -> runCatching { Native.perfPinSet(pin.fps) } }
+        runCatching { Native.aspectModeSet(loadAspectMode()) }
         // 金手指页的状态：宿主起来了才知道这个 build 的编号（下载过的文件在不在、出处）
         refreshCheatStatus()
         awaitCheatBuild()
@@ -969,6 +970,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
      * 帧率档位：App 的偏好是唯一真值（按游戏记着），宿主那边只是运行时的副本——
      * 钉住一档（60/40/30）或放它自由自适应（0），即时生效（perf_android.c 的 fps_pin 每 30 帧重读一次）。
      */
+    private fun aspectKey(): String = "aspect_mode.${titleId ?: "default"}"
+    private fun loadAspectMode(): Int = PrefsStore(this).str(aspectKey()).toIntOrNull()?.coerceIn(0, 4) ?: 0
+    private fun saveAspectMode(mode: Int) {
+        val m = mode.coerceIn(0, 4)
+        PrefsStore(this).put(aspectKey(), m.toString())
+        runCatching { Native.aspectModeSet(m) }
+    }
+
     private fun saveRatePin(pin: RatePin) {
         rateSettings?.save(pin)
         packPath?.let { PackEnvStore.updateFpsConfig(File(it), pin.fps) }
@@ -1070,6 +1079,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 onOpenChange = { if (it) openDrawer() else drawerOpen = false },
                 settings = fgSettings,
                 onRatePin = { saveRatePin(it) },
+                aspectMode = { loadAspectMode() },
+                onAspectMode = { saveAspectMode(it) },
                 motion = { motionState() },
                 motionHasGyro = hasGyroscope(this@GameActivity),
                 onMotion = { on, raw -> saveMotion(on, raw) },

@@ -1021,12 +1021,27 @@ static void present_one(vkimg_t *im, VkImage src, int cx, int cy, int cw, int ch
     barrier(cb, tgt, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(cb, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
-    double s = fmin((double)g_sext.width / cw, (double)g_sext.height / ch); int dw = (int)(cw * s), dh = (int)(ch * s), dx = ((int)g_sext.width - dw) / 2, dy = ((int)g_sext.height - dh) / 2;
-    { float y0, bh; if (dm_overlay_visible() == 1 && ov_band((float)g_sext.width, (float)g_sext.height, &y0, &bh)) {   // the picture across the top, the gamepad under it (ov_band: never on an external display, whose gamepad stays on the phone)
-          s = fmin((double)g_sext.width / cw, (double)y0 / ch); dw = (int)(cw * s); dh = (int)(ch * s); dx = ((int)g_sext.width - dw) / 2; dy = ((int)y0 - dh) / 2; } }
+    const char *am_env = getenv("DM_ASPECT_MODE");
+    int am = am_env ? atoi(am_env) : 0;
+    int scx = cx, scy = cy, scw = cw, sch = ch;
+    double dst_w = (double)g_sext.width, dst_h = (double)g_sext.height;
+    { float y0, bh; if (dm_overlay_visible() == 1 && ov_band((float)g_sext.width, (float)g_sext.height, &y0, &bh)) dst_h = (double)y0; }
+    double target_ar = (double)cw / (double)ch;
+    if (am == 1 || am == 2) target_ar = 3000.0 / 2120.0;        // 70mm IMAX / OnePlus Pad 2 7:5 (~1.415)
+    else if (am == 3 || am == 4) target_ar = 4.0 / 3.0;         // 4:3 Classic
+    if ((am == 2 || am == 4) && target_ar < (double)cw / (double)ch) {
+        int new_cw = (int)(ch * target_ar + 0.5);
+        if (new_cw > 0 && new_cw < cw) { scx = cx + (cw - new_cw) / 2; scw = new_cw; }
+    }
+    int dw, dh;
+    if (dst_w / dst_h > target_ar) { dh = (int)dst_h; dw = (int)(dst_h * target_ar + 0.5); }
+    else { dw = (int)dst_w; dh = (int)(dst_w / target_ar + 0.5); }
+    if (dw > (int)dst_w) dw = (int)dst_w;
+    if (dh > (int)dst_h) dh = (int)dst_h;
+    int dx = ((int)g_sext.width - dw) / 2, dy = ((int)dst_h - dh) / 2;
     if (with_meta) vk_pic_set((float)dx / g_sext.width, (float)dy / g_sext.height, (float)dw / g_sext.width, (float)dh / g_sext.height);
-    VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{dx, dy, 0}, {dx + dw, dy + dh, 1}}};
-    if (flip && vk_window_bottom_up()) { b.srcOffsets[0].y = cy + ch; b.srcOffsets[1].y = cy; }   // lower-left origin: the window image is stored bottom-up (gfx_vk_exec.c)
+    VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{scx, scy, 0}, {scx + scw, scy + sch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{dx, dy, 0}, {dx + dw, dy + dh, 1}}};
+    if (flip && vk_window_bottom_up()) { b.srcOffsets[0].y = scy + sch; b.srcOffsets[1].y = scy; }   // lower-left origin: the window image is stored bottom-up (gfx_vk_exec.c)
     if (im && im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
     if (with_meta && im && qa_dev_enabled()) { void qa_vk_record_frame_copy(VkCommandBuffer, uint32_t, vkimg_t *, int, int, int, int, int, uint64_t); qa_vk_record_frame_copy(cb, k, im, cx, cy, cw, ch, flip && vk_window_bottom_up(), ticket); }
     vkCmdBlitImage(cb, src, VK_IMAGE_LAYOUT_GENERAL, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);

@@ -151,6 +151,8 @@ fun GameDrawer(
     onOpenChange: (Boolean) -> Unit,
     settings: FrameGenSettings?,
     onRatePin: (RatePin) -> Unit,
+    aspectMode: () -> Int = { 0 },
+    onAspectMode: (Int) -> Unit = {},
     motion: () -> Int,
     motionHasGyro: Boolean,
     onMotion: (Boolean, Boolean) -> Unit,
@@ -289,7 +291,8 @@ fun GameDrawer(
                                 when (tabs[safeTab]) {
                                     // 性能页：帧率档位、GPU 提频与底座模式（都是性能取舍，与帧生成无关）
                                     DrawerTab.PERF -> PerfRows(ratePin, onRatePin, rateSupported,
-                                        turboSupported, turboMode, { mode -> turboMode = mode; Native.gpuTurboSet(mode) })
+                                        turboSupported, turboMode, { mode -> turboMode = mode; Native.gpuTurboSet(mode) },
+                                        aspectMode, onAspectMode)
                                     DrawerTab.HUD -> HudRows(hudStats, onHudStats, hudDevice, onHudDevice,
                                         hudFields, onHudFields, hudFahrenheit, onHudFahrenheit)
                                     DrawerTab.FRAMEGEN -> if (settings == null) HintRow(stringResource(R.string.drawer_no_framegen))
@@ -589,7 +592,8 @@ private fun HudRows(
  */
 @Composable
 private fun PerfRows(pin: Int, onPick: (RatePin) -> Unit, rateSupported: Boolean,
-                      turboSupported: Boolean, turboMode: String, onTurbo: (String) -> Unit) {
+                      turboSupported: Boolean, turboMode: String, onTurbo: (String) -> Unit,
+                      aspectMode: () -> Int = { 0 }, onAspectMode: (Int) -> Unit = {}) {
     if (rateSupported) {
         GroupLabel(stringResource(R.string.drawer_group_rate))
         // 选项的词先取好：回调里不能取词
@@ -618,6 +622,19 @@ private fun PerfRows(pin: Int, onPick: (RatePin) -> Unit, rateSupported: Boolean
     var docked by remember { mutableStateOf(Native.menuGet(4) != 0) }
     ToggleRow(Icons.Filled.Tv, stringResource(R.string.drawer_docked), stringResource(R.string.drawer_docked_hint), docked) {
         docked = it; Native.menuSet(4, if (it) 1.0 else 0.0)
+    }
+    val aspectLabels = listOf(
+        "16:9 Widescreen",
+        "70mm IMAX (7:5 Fill)",
+        "70mm IMAX (7:5 Crop)",
+        "4:3 Classic (Fill)",
+        "4:3 Classic (Crop)",
+    )
+    var aspect by remember { mutableStateOf(aspectMode().coerceIn(0, aspectLabels.lastIndex)) }
+    OptionRow(Icons.Filled.Tv, "Aspect Ratio", aspectLabels, aspectLabels.getOrElse(aspect) { aspectLabels[0] }) { name ->
+        val i = aspectLabels.indexOf(name).coerceAtLeast(0)
+        aspect = i
+        onAspectMode(i)
     }
 }
 
